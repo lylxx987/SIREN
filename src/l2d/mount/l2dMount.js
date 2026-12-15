@@ -114,7 +114,12 @@ export async function mountL2dModel(ctx, url) {
   // 档案页词条按钮清单（<id>.profile.json，extract.js 从 character_voice/ship_skin_words
   // 烘焙的游戏档案页滤网产物）：状态触发面板的主清单来源；缺失（旧产物/快照没拉全）时
   // 面板回退动作组清单
-  const profile = await fetchJson(metaSibling(url, "profile.json"));
+  // 语音清单（<id>.voice.json，cue 候选表）：点击词条播放同目录 voice/<bank>/<cue>.wav；
+  // 缺失时词条仍播动作、不出声
+  const [profile, voice] = await Promise.all([
+    fetchJson(metaSibling(url, "profile.json")),
+    fetchJson(metaSibling(url, "voice.json")),
+  ]);
   if (stale()) {
     model.destroy();
     return;
@@ -259,11 +264,12 @@ export async function mountL2dModel(ctx, url) {
   // （model.on('hit') 仅作后备：常规路径在 onPointerUp 里用 meshHitTest 精确命中后直呼 handleHitAreas，绕开 model.tap 内部的包围盒 hitTest）
   model.on("hit", ctx.actions.handleHitAreas);
 
-  // 上报动作组清单与档案页词条，供状态触发面板展示（词条存在时面板以词条为准）
+  // 上报动作组清单、档案页词条与语音清单，供状态触发面板展示与播放（词条存在时面板以词条为准）
   ctx.emit(
     "motions",
     Object.keys(model.internalModel.settings?.motions ?? {}),
     ctx.profile,
+    voice,
   );
   ctx.hintsCtl.rebuild(model);
 }

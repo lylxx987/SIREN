@@ -24,6 +24,7 @@ import { injectPhysicsNormalization } from "./physics.js";
 import {
   bakeL2dFromSources,
   bakeProfileFromSources,
+  bakeVoiceFromSources,
   readTemplateByPainting,
 } from "./lua.js";
 import {
@@ -93,6 +94,20 @@ function spineDisplayName(templateText, modelId) {
   }
 }
 
+// 语音清单（voice.json）烘焙与落盘：L2D 与 spine 皮肤共用；快照缺表时跳过
+function emitVoiceManifest({ lua, skinRef, id, dir, emit, info, warn }) {
+  if (!lua || !lua.characterVoice || !lua.skinWords) return;
+  try {
+    const product = bakeVoiceFromSources(lua, skinRef, { info, warn });
+    emit(`${id}.voice.json`, jsonBytes(product, null, 2));
+    info(
+      `  voice: ${dir}/${id}.voice.json（${product.banks?.main ?? "无 bank"}，${Object.keys(product.cues).length} 条 cue）`,
+    );
+  } catch (e) {
+    warn(`voice.json 烘焙失败，已跳过: ${e.message}`);
+  }
+}
+
 /**
  * 提取一个皮肤（L2D / ani spine / changeskin 转场三类自动分流）。
  * @param {object} opts
@@ -100,7 +115,7 @@ function spineDisplayName(templateText, modelId) {
  *   mainBundleBytes   主 bundle 字节（精确大小 Uint8Array）
  *   resBundleBytes    spine 皮肤的 <id>_res 字节；无则按 changeskin 判定分支或抛缺资源对
  *   textureMode       "png"（默认，CLI，ASTC 解码成 PNG）| "astc"（移动端，原始块直通）
- *   lua               { shipL2d, shipSkinTemplate, mainuiShift, spineDragConst, characterVoice, skinWords, skinWordsExtra } 文本；null 跳过 l2d.json/profile.json（基础模型不受影响）
+ *   lua               { shipL2d, shipSkinTemplate, mainuiShift, spineDragConst, characterVoice, skinWords, skinWordsExtra } 文本；null 跳过 l2d.json/profile.json/voice.json（基础模型不受影响）
  *   skinRef           l2d.json 烘焙的皮肤引用（id 或 painting 名，缺省用 id）
  *   includeInventory  是否产出 <id>.inventory.json（逆向参考，移动端传 false）
  *   bundlePath        inventory.json 的 bundle 标注（来源路径记录，CLI 传相对路径）
@@ -171,6 +186,15 @@ export async function extractSkin(opts) {
           dragConst: lua?.spineDragConst ?? null,
         },
       );
+      emitVoiceManifest({
+        lua,
+        skinRef,
+        id,
+        dir,
+        emit: (rel, bytes) => sink(dir, rel, bytes),
+        info,
+        warn,
+      });
       onProgress(100, "完成");
       info(
         `spine 皮肤烘焙完成: ${meta.name}（${meta.variants.length} 个骨架变体）-> ${dir}`,
@@ -192,6 +216,15 @@ export async function extractSkin(opts) {
         dragConst: lua?.spineDragConst ?? null,
       },
     );
+    emitVoiceManifest({
+      lua,
+      skinRef,
+      id,
+      dir,
+      emit: (rel, bytes) => sink(dir, rel, bytes),
+      info,
+      warn,
+    });
     onProgress(100, "完成");
     info(
       `spine 皮肤烘焙完成: ${meta.name}（${meta.variants.length} 个骨架变体）-> ${dir}`,
@@ -537,6 +570,8 @@ export async function extractSkin(opts) {
         warn(`profile.json 烘焙失败，已跳过: ${e.message}`);
       }
     }
+
+    emitVoiceManifest({ lua, skinRef, id, dir, emit, info, warn });
   }
   onProgress(100, "完成");
 

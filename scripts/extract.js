@@ -6,7 +6,7 @@
 //     node scripts/extract.js <painting 名>
 //     node scripts/extract.js <bundle_path> <out_dir>   # 皮肤产物平铺进 out_dir（changeskin 仍归 models/changeskin/）
 //
-// 可选: --server CN（Lua 快照服务器目录）  --painting <名>  --no-lua（跳过 l2d.json/profile.json 烘焙）
+// 可选: --server CN（Lua 快照服务器目录）  --painting <名>  --no-lua（跳过 l2d.json/profile.json/voice.json 烘焙）
 //
 // 产物 (out_dir) —— 一次提取即完整模型资源，逆向无需再回头 dump:
 //
@@ -17,6 +17,7 @@
 //     <id>.inventory.json     bundle 全量参考：GameObject 表、全部组件 typetree（CubismMoc._bytes 除外）、AnimationClip 事件与绑定
 //     <id>.l2d.json           ship_l2d 交互配置（Lua 快照烘焙，快照缺失时跳过）
 //     <id>.profile.json       档案页词条按钮清单（character_voice/ship_skin_words 快照烘焙，快照缺失时跳过）
+//     <id>.voice.json         语音清单（voice_key/bank/cue 候选名，character_voice/ship_skin_words 快照烘焙，快照缺失时跳过）
 //     textures/texture_XX.png
 //     motions/<clip_name>.motion3.json
 //

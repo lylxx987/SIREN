@@ -7,6 +7,7 @@
 | 新功能 / 改行为，不确定落在哪个文件 | [architecture.md](architecture.md) |
 | 提取、烘焙、皮肤目录、资源格式 | [extract.md](extract.md) |
 | 状态触发面板（档案页词条链、滤网、Ex/差分、profile.json） | [profile.md](profile.md) |
+| 语音（CRI ACB、bank/cue 解析、voice.json 清单） | [voice.md](voice.md) |
 | ani/spine 皮肤（语法、烘焙、挂载、目录） | [spine.md](spine.md) |
 | spine 皮肤交互状态机（拖拽配置、门控、双形态联动、表情层） | [spine-interaction.md](spine-interaction.md) |
 | 双形态换装转场（changeskin，探查纪要未定案） | [changeskin.md](changeskin.md) |

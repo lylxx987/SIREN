@@ -12,7 +12,7 @@ export async function loadBundle(path) {
   return new Bundle(manager);
 }
 
-// 读本地 Lua 快照文本（l2d.json / profile.json / spine 拖拽配置烘焙数据源）。
+// 读本地 Lua 快照文本（l2d.json / profile.json / voice.json / spine 拖拽配置烘焙数据源）。
 // 快照缺失返回 null（调用方走降级）；档案页三张表可选缺失（profile.json 单独跳过）。
 export function loadLuaSources(root, server) {
   const luaRoot = resolve(root, ".tmp", "lua", server);

@@ -1,11 +1,12 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import FormToggle from './components/FormToggle.vue'
 import Stage from './components/stage/Stage.vue'
 import PullDialog from './components/PullDialog.vue'
 import SkinTab from './components/sidebar/SkinTab.vue'
 import StateTab from './components/sidebar/StateTab.vue'
 import { CATALOG, MODELS, TRIGGER_LABELS, TRIGGER_ORDER, campLabel, loadModels } from './catalog'
+import { playVoice, stopVoice, voiceUrls } from './stage/voice.js'
 
 const activeId = ref(MODELS[0]?.id ?? '')
 
@@ -29,10 +30,21 @@ const activeModel = computed(() =>
   activeForm.value === 'ani' && altModel.value ? altModel.value : MODELS.find((m) => m.id === activeId.value),
 )
 
+const voiceManifest = ref(null)
+
 watch(activeId, () => {
   // 换皮肤一律回到 l2d 形态（游戏默认态；不跨会话记忆形态选择）
   activeForm.value = 'l2d'
+  stopVoice()
+  voiceManifest.value = null
 })
+
+watch(activeForm, () => {
+  stopVoice()
+  voiceManifest.value = null
+})
+
+onBeforeUnmount(stopVoice)
 
 /** 待拉取确认的皮肤条目（SkinTab 灰色条目/形态开关点击时设置，PullDialog 关闭时清空）；form 标记发起来源（'ani' = 形态开关的 spine 侧按需拉取） */
 const pullTarget = ref(null)
@@ -156,9 +168,10 @@ const profileEntries = ref(null)
 const activeTrigger = ref('')
 /** 舞台加载完成上报：刷新触发面板。换入动画（change_in/login）不再走挂载后补播——
  * 由挂载链消费 setEntryGroup 登记的换入组，揭幕瞬间起播 */
-function onStageMotions(ids, entries) {
+function onStageMotions(ids, entries, voice) {
   triggers.value = ids
   profileEntries.value = entries ?? null
+  voiceManifest.value = voice ?? null
   // 双形态皮肤预热换装转场覆盖层：首切零停顿（无预热时覆盖层加载有数百毫秒空窗）。
   // 预热目标 = 切换方向的目标形态（反方向侧）的转场配置。形态切换进行中不预热——
   // 挂载完成恰逢转场播放中，此刻重新解析骨架会把转场卡出可见顿帧
@@ -184,7 +197,7 @@ const triggerItems = computed(() => {
         e.ex && e.fallback && !triggers.value.includes(e.action)
           ? e.fallback
           : e.action
-      return { id: playable, raw: e.action, label: e.label, diff: e.diff }
+      return { id: playable, raw: e.action, key: e.key, label: e.label, diff: e.diff }
     })
   }
   const rank = (id) => {
@@ -200,6 +213,7 @@ const triggerItems = computed(() => {
 function playTrigger(item) {
   activeTrigger.value = item.id
   stageRef.value?.play(item.id)
+  playVoice(voiceUrls(activeModel.value?.url, voiceManifest.value, item.key))
 }
 </script>
 

@@ -43,6 +43,9 @@ export const metaSibling = (modelUrl, fileName) =>
 /** 模型同目录子资源 URL：rel 可带子路径（"motions/x.motion3.json"），也可传 "" 取目录基座 */
 export const siblingModelUrl = (modelUrl, rel) => impl.modelDir(modelUrl) + rel;
 
+/** 媒体资源最终地址翻译：Audio/Image 等非 fetch 取数场景，与 fetchAsset 同一 resolve */
+export const resolveAssetUrl = (url) => impl.resolve(url);
+
 /** 取数边界：先把虚拟路径翻译成真实 URL 再 fetch */
 export async function fetchAsset(url) {
   return fetch(impl.resolve(url));
