@@ -3,6 +3,7 @@ import { Ticker } from "pixi.js";
 import {
   Cubism4InternalModel,
   Cubism4MotionManager,
+  CubismConfig,
   CubismModel,
   Live2DModel,
   config,
@@ -59,6 +60,13 @@ export function installMotionPatches(ctx) {
    */
   config.motionFadingDuration = 300;
   config.idleMotionFadingDuration = 300;
+
+  /**
+   * PartOpacity 曲线落成部件透明度：库默认关闭该开关，把 PartOpacity 当同名参数写，
+   * 而 moc3 里并不存在 PartPoseStand/PartPoseDefault 参数，曲线被静默丢弃——
+   * 切换站姿/坐姿等姿态部件组的动作（如 aimierbeierding_3）会让两套部件同时可见（重影）。
+   */
+  CubismConfig.setOpacityFromMotion = true;
 
   /**
    * 尊重 motion3.json 的 Meta.Loop：本库 CubismMotion.parse 不读取该字段（只暴露 setLoop setter），循环声明被忽略后 idle/login 播完一遍会随机重启另一支 idle、且重启瞬间两套姿态混合；改为循环后同支 idle 无缝衔接，行为与游戏内一致。

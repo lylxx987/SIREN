@@ -273,7 +273,7 @@ async function mountSpineInner(ctx, url, variantOverride) {
   // meta.dragData/hitAreas 是烘焙产物（ship_drag_datas + 预制体触区矩形），缺失时全旁路
   ctx.spineInteract = createSpineInteraction(ctx, meta, model, {
     idleName: firstStart,
-    skinName: model.skeleton.skin?.name ?? null,
+    skinName: model.skeleton?.skin?.name ?? null,
     debug: (line) => console.info(`[spine] ${line}`),
   });
   // 触发面板分派：变体名走重挂切换，其余按动画名就地单发（播完回落 starting 循环并重挂
