@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import FormToggle from './components/FormToggle.vue'
 import Stage from './components/stage/Stage.vue'
 import PullDialog from './components/PullDialog.vue'
+import VoiceDownloadCard from './components/VoiceDownloadCard.vue'
 import SkinTab from './components/sidebar/SkinTab.vue'
 import StateTab from './components/sidebar/StateTab.vue'
-import { CATALOG, MODELS, TRIGGER_LABELS, TRIGGER_ORDER, campLabel, loadModels } from './catalog'
-import { playVoice, stopVoice, voiceUrls } from './stage/voice.js'
+import { CATALOG, MODELS, TRIGGER_LABELS, TRIGGER_ORDER, campLabel, loadCatalog, loadModels } from './catalog'
+import { playVoice, stopVoice, voiceKeyForAction, voiceUrls } from './stage/voice.js'
 
 const activeId = ref(MODELS[0]?.id ?? '')
 
@@ -48,6 +49,8 @@ onBeforeUnmount(stopVoice)
 
 /** 待拉取确认的皮肤条目（SkinTab 灰色条目/形态开关点击时设置，PullDialog 关闭时清空）；form 标记发起来源（'ani' = 形态开关的 spine 侧按需拉取） */
 const pullTarget = ref(null)
+/** 舞台重挂纪元：语音清单是下载时才回填的旧皮肤，完成后再挂一次让挂载链重读 voice.json */
+const stageEpoch = ref(0)
 
 /**
  * 形态切换编排（形态胶囊入口，L2D↔spine 与 spine↔spine 双形态共用）：置揭幕闸门后
@@ -131,11 +134,35 @@ async function setForm(next) {
 /** 烘焙完成：刷新清单拿新皮肤的 url。侧栏发起的按 painting 选中加载；形态开关发起的（form:'ani'）按当前皮肤仍停留在这条 alt 上接着走 L2D→ANI 编排，停留处已换走则只刷新清单不选中 */
 async function onBaked(id) {
   await loadModels()
+  await loadCatalog()
   const fromForm = pullTarget.value?.form === 'ani'
   pullTarget.value = null
   const entry = CATALOG.entries.find((e) => e.painting === activeId.value)
   if (fromForm && entry?.altPaintings?.includes(id)) await setForm('ani')
   else if (!fromForm) activeId.value = id
+}
+
+/** 语音下载由角落面板负责：打开皮肤时自动查状态并弹非阻塞卡片；侧栏标记用目录 voice 字段 + 当前皮肤实时状态覆盖 */
+const voiceStates = ref({})
+const activeVoiceLabel = computed(() => {
+  const model = activeModel.value
+  if (!model) return ''
+  const entry = activeEntry.value
+  const base = entry?.name ?? model.name ?? model.id
+  return activeForm.value === 'ani' && entry?.altPaintings?.includes(model.id)
+    ? `${base}（Ani 形态）`
+    : base
+})
+
+function onVoiceStatus({ id, status }) {
+  const state = !status?.needsDownload ? 'none' : status.ready ? 'ready' : 'missing'
+  voiceStates.value = { ...voiceStates.value, [id]: state }
+}
+
+/** 语音下载完成：加载链若已带清单（只缺 WAV）可直接生效；清单是回填的就重挂舞台重读；刷目录同步侧栏标记 */
+function onVoiceDone(id) {
+  if (activeModel.value?.id === id && !voiceManifest.value) stageEpoch.value++
+  loadCatalog()
 }
 
 /**
@@ -156,8 +183,9 @@ const tabs = computed(() =>
       ani: e.ani ?? false,
       l2d: e.l2d ?? true,
       alt: e.altPaintings?.[0] ?? null,
+      voice: voiceStates.value[e.painting] ?? e.voice ?? 'none',
     }))
-    : MODELS.map((m) => ({ id: m.id, label: m.name, state: 'baked', camp: '其他', ani: false, l2d: true, alt: null })),
+    : MODELS.map((m) => ({ id: m.id, label: m.name, state: 'baked', camp: '其他', ani: false, l2d: true, alt: null, voice: 'none' })),
 )
 
 const stageRef = ref(null)
@@ -206,27 +234,34 @@ const triggerItems = computed(() => {
   }
   return triggers.value
     .filter((id) => !AMBIENT_GROUPS.has(id))
-    .map((id) => ({ id, raw: id, label: TRIGGER_LABELS[id] ?? id, diff: false }))
+    .map((id) => ({
+      id,
+      raw: id,
+      key: voiceKeyForAction(id),
+      label: TRIGGER_LABELS[id] ?? id,
+      diff: false,
+    }))
     .sort((a, b) => rank(a.id) - rank(b.id)) // Array.sort 稳定，同级保持声明顺序
 })
 
 function playTrigger(item) {
   activeTrigger.value = item.id
   stageRef.value?.play(item.id)
-  playVoice(voiceUrls(activeModel.value?.url, voiceManifest.value, item.key))
+  playVoice(voiceUrls(activeModel.value?.url, voiceManifest.value, item.key ?? voiceKeyForAction(item.id)))
 }
 </script>
 
 <template>
   <div class="layout">
     <!-- 舞台永远占满容器，两侧栏作为蒙板浮在上面。key 用基底 id：形态切换只换 url 走原地重挂，不重建舞台 -->
-    <Stage v-if="activeModel" ref="stageRef" class="stage" :key="activeId" :model-url="activeModel.url"
+    <Stage v-if="activeModel" ref="stageRef" class="stage" :key="activeId + ':' + stageEpoch" :model-url="activeModel.url"
       @motions="onStageMotions" />
     <FormToggle v-if="isDual && activeModel" :form="activeForm" :labels="formLabels" :switching="switching"
       @change="setForm" />
     <SkinTab v-model="activeId" :tabs="tabs" title="皮肤列表" @pull-request="pullTarget = $event" />
     <StateTab :items="triggerItems" :active="activeTrigger" title="状态触发" @select="playTrigger" />
     <PullDialog :target="pullTarget" @close="pullTarget = null" @baked="onBaked" />
+    <VoiceDownloadCard :model="activeModel" :label="activeVoiceLabel" @done="onVoiceDone" @status="onVoiceStatus" />
   </div>
 </template>
 

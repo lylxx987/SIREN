@@ -2,6 +2,8 @@
 /* 交互点/调试开关：右下角一排 + 状态机参数 HUD（测试用） */
 .stage-toolbar {
   position: absolute;
+  /* 高于调试面板(z:6)，让音量浮层展开时不被面板压住；低于侧栏(z:10) */
+  z-index: 7;
   right: 12px;
   bottom: 12px;
   display: flex;

@@ -1,7 +1,7 @@
 // dev server 的皮肤目录 API：/api/* 仅存在于本机 dev server（vite 默认绑 127.0.0.1）。
 // 执行参数只接受 public/catalog.json 白名单内的 painting 名，杜绝任意参数注入 adb/extract 命令行。
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -11,6 +11,7 @@ import {
   scanEmulatorPorts,
 } from "../adb/connect.js";
 import { ROOT, scanModels } from "./models.js";
+import { voiceNeedsDevice, voiceStateOf, voiceStatus } from "./voiceStatus.js";
 
 const BUNDLES_DIR = resolve(ROOT, ".tmp", "bundles");
 const CATALOG_PATH = resolve(ROOT, "public", "catalog.json");
@@ -22,6 +23,7 @@ const SERIAL_RE = /^[\w.:=-]+$/;
 const ADB_TIMEOUT = 5000;
 const PULL_TIMEOUT = 120_000;
 const EXTRACT_TIMEOUT = 600_000;
+const VOICE_TIMEOUT = 300_000;
 const LOG_LIMIT = 200;
 
 function json(res, code, body) {
@@ -91,6 +93,17 @@ function readCatalog() {
   return JSON.parse(readFileSync(CATALOG_PATH, "utf8"));
 }
 
+/** 按 id（忽略大小写）在已烘焙模型清单里定位目录；不命中返回 null。 */
+function bakedModelOf(painting) {
+  const target = String(painting).toLowerCase();
+  const model = scanModels(MODELS_DIR).find(
+    (m) => m.id.toLowerCase() === target,
+  );
+  if (!model) return null;
+  const dir = resolve(MODELS_DIR, ...model.url.split("/").slice(2, -1));
+  return { model, dir };
+}
+
 // 端口扫描节流：无在线设备时最快 30s 扫一轮（connect 挂死端口单次最长 ADB_TIMEOUT，不节流会拖死每次查询）；
 // 逐口 connect 的端口清单与扫描在 Connect 层 scanEmulatorPorts
 let lastScanAt = 0;
@@ -110,6 +123,8 @@ function queryDevices() {
 
 // 单任务槽：同一时刻只跑一条"拉取 -> 烘焙"链，前端轮询 /api/job 展示进度。
 let job = null;
+/** 当前可取消任务的终止函数（仅语音任务注册）；由 /api/job/cancel 调用 */
+let cancelJob = null;
 
 /** bundle 索引里该 painting 的远端字节大小（live2d 走 hashes-live2d.csv；Ani 进度盯 _res 依赖对——骨架数据所在的大文件），查不到返回 null（pull 进度条退化为不定态）。 */
 function bundleRemoteSize(painting, ani = false) {
@@ -132,8 +147,21 @@ function bundleRemoteSize(painting, ani = false) {
   return null;
 }
 
+/** 终止子进程树：Windows 上 child.kill 只杀 node，adb/vgmstream 孙子进程会遗留并继续写缓存。 */
+function killChildTree(child) {
+  if (!child || child.exitCode !== null) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
+  } else {
+    child.kill("SIGTERM");
+  }
+}
+
 /** 跑一条子进程步骤，stdout/stderr 按行进 push（环形截断），onLine 额外解析 stdout 行（进度提取），失败 reject 带 stderr 尾部。 */
-function runStep(args, timeout, push, onLine = null) {
+function runStep(args, timeout, push, onLine = null, registerCancel = null) {
   return new Promise((resolveStep, reject) => {
     const child = spawn(process.execPath, args, {
       cwd: ROOT,
@@ -141,9 +169,16 @@ function runStep(args, timeout, push, onLine = null) {
     });
     const errLines = [];
     let timedOut = false;
+    let aborted = false;
+    const abort = () => {
+      if (aborted) return;
+      aborted = true;
+      killChildTree(child);
+    };
+    registerCancel?.(abort);
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill();
+      killChildTree(child);
     }, timeout);
     const wire = (stream, sink) => {
       stream.setEncoding("utf8");
@@ -172,14 +207,15 @@ function runStep(args, timeout, push, onLine = null) {
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (aborted) return reject(new Error("任务已取消"));
       if (timedOut)
         return reject(
-          new Error(`${args[1]} 超时（>${timeout / 1000}s），已终止`),
+          new Error(`${args[0]} 超时（>${timeout / 1000}s），已终止`),
         );
       if (code !== 0) {
         const tail = errLines.slice(-3).join("\n").trim() || "无输出";
         return reject(
-          new Error(`${args[1]} 失败（退出码 ${code}）：\n${tail}`),
+          new Error(`${args[0]} 失败（退出码 ${code}）：\n${tail}`),
         );
       }
       resolveStep();
@@ -275,11 +311,31 @@ function startJob(paintings, catalog, serial = null) {
         }),
       Promise.resolve(),
     );
+  // 语音资产尽力而为：设备在线且找到 vgmstream-cli 时顺带拉取/解码并写入模型 voice/，
+  // 缺失设备/解码器只记日志不失败（模型本身已烘焙完成）；缓存命中时几乎无开销
+  const voiceAll = () =>
+    runStep(
+      [
+        "scripts/pull_voice.js",
+        ...(serial ? ["--serial", serial] : []),
+        ...paintings,
+      ],
+      VOICE_TIMEOUT,
+      push,
+    ).catch((err) => {
+      push(`[voice] 跳过语音资产: ${err.message.split("\n")[0]}`);
+    });
 
   // bundle 已全在盘：不跑 pull_bundles（无设备会 die），直接进烘焙
   if (ready) {
+    stopPoll();
     push("bundle 全部在盘，跳过设备拉取");
     return extractAll()
+      .then(() => {
+        job.phase = "voice";
+        job.progress = { percent: 96, label: "语音资产" };
+        return voiceAll();
+      })
       .then(() => {
         job.phase = "done";
         job.status = "done";
@@ -306,6 +362,11 @@ function startJob(paintings, catalog, serial = null) {
       return extractAll();
     })
     .then(() => {
+      job.phase = "voice";
+      job.progress = { percent: 96, label: "语音资产" };
+      return voiceAll();
+    })
+    .then(() => {
       stopPoll();
       job.phase = "done";
       job.status = "done";
@@ -318,6 +379,75 @@ function startJob(paintings, catalog, serial = null) {
     });
 }
 
+function startVoiceJob(modelId, serial = null) {
+  // 局部持有任务对象与取消函数：取消后旧子进程收尾（close/catch/finally）可能晚于
+  // 新任务启动，不能再去改模块级 job/cancelJob，否则会覆盖新任务状态或清掉新取消钩子
+  const currentJob = {
+    paintings: [modelId],
+    kind: "voice",
+    phase: "voice",
+    status: "running",
+    log: [],
+    error: null,
+    startedAt: Date.now(),
+    progress: { percent: 2, label: "准备语音资源" },
+  };
+  job = currentJob;
+  const push = (line) => {
+    currentJob.log.push(line);
+    if (currentJob.log.length > LOG_LIMIT)
+      currentJob.log.splice(0, currentJob.log.length - LOG_LIMIT);
+  };
+  let cancelled = false;
+  let cancelThis = null;
+  cancelJob = null;
+  runStep(
+    [
+      "scripts/pull_voice.js",
+      ...(serial ? ["--serial", serial] : []),
+      "--progress",
+      modelId,
+    ],
+    VOICE_TIMEOUT,
+    push,
+    (line) => {
+      if (cancelled) return;
+      const m = line.match(/^\[progress\] (\d+) (.+)$/);
+      if (m)
+        currentJob.progress = { percent: Number(m[1]), label: m[2] };
+    },
+    (abort) => {
+      cancelThis = () => {
+        if (cancelled) return;
+        cancelled = true;
+        currentJob.status = "cancelled";
+        currentJob.error = null;
+        currentJob.progress = { percent: 0, label: "已取消" };
+        abort();
+      };
+      if (job === currentJob) cancelJob = cancelThis;
+    },
+  )
+    .then(() => {
+      if (cancelled) return;
+      currentJob.phase = "done";
+      currentJob.status = "done";
+      currentJob.progress = { percent: 100, label: "完成" };
+    })
+    .catch((err) => {
+      if (cancelled) {
+        currentJob.status = "cancelled";
+        currentJob.error = null;
+        return;
+      }
+      currentJob.status = "error";
+      currentJob.error = err.message;
+    })
+    .finally(() => {
+      if (cancelJob === cancelThis) cancelJob = null;
+    });
+}
+
 export function catalogApi() {
   let catalog = null; // 白名单是执行参数的唯一合法来源，静态产物只在首次请求时读一次
   return {
@@ -327,35 +457,78 @@ export function catalogApi() {
         const route = req.url.split("?")[0];
         if (route === "/catalog" && req.method === "GET") {
           if (!catalog) catalog = readCatalog();
-          const bakedIds = new Set(scanModels(MODELS_DIR).map((m) => m.id));
-          const entries = catalog.entries.map((entry) => ({
-            ...entry,
-            state: classifyState(
+          const models = scanModels(MODELS_DIR);
+          const bakedIds = new Set(models.map((m) => m.id));
+          const byId = new Map(models.map((m) => [m.id.toLowerCase(), m]));
+          const entries = catalog.entries.map((entry) => {
+            const state = classifyState(
               bakedIds,
               entry.painting,
               existsSync(join(BUNDLES_DIR, entry.painting)),
-            ),
-          }));
+            );
+            let voice = null;
+            if (state === "baked") {
+              const model = byId.get(entry.painting.toLowerCase());
+              if (model) {
+                const dir = resolve(
+                  MODELS_DIR,
+                  ...model.url.split("/").slice(2, -1),
+                );
+                voice = voiceStateOf(dir, model.id);
+              }
+            }
+            return { ...entry, state, voice };
+          });
           return json(res, 200, { version: catalog.version, entries });
         }
         if (route === "/device" && req.method === "GET") {
           // painting 查询参数：顺带判定该皮肤的 bundle 是否全在盘——全在盘时烘焙无需
-          // 设备，前端弹层据此放行确认按钮（needPull 缺省 true 保持要求设备的保守语义）
+          // 设备，前端弹层据此放行确认按钮（needPull 缺省 true 保持要求设备的保守语义）；
+          // mode=voice 时改判语音 bank 本地缓存是否齐全
           const query = new URLSearchParams(req.url.split("?")[1] ?? "");
           const painting = query.get("painting");
           let needPull = true;
           if (painting) {
-            if (!catalog) catalog = readCatalog();
-            const entry = resolveCatalogEntry(catalog, painting);
-            if (entry) {
-              const bakedIds = new Set(scanModels(MODELS_DIR).map((m) => m.id));
-              needPull = !bundlesReady(catalog, pullPaintings(entry, bakedIds));
+            if (query.get("mode") === "voice") {
+              const found = bakedModelOf(painting);
+              needPull = found
+                ? voiceNeedsDevice(found.dir, found.model.id)
+                : true;
+            } else {
+              if (!catalog) catalog = readCatalog();
+              const entry = resolveCatalogEntry(catalog, painting);
+              if (entry) {
+                const bakedIds = new Set(
+                  scanModels(MODELS_DIR).map((m) => m.id),
+                );
+                needPull = !bundlesReady(catalog, pullPaintings(entry, bakedIds));
+              }
             }
           }
-          return json(res, 200, { devices: queryDevices(), needPull });
+          // 本地资源已就绪（无需设备）时不探测 adb，避免缓存 bank 直接解码还要等待设备扫描
+          const devices = needPull ? queryDevices() : [];
+          return json(res, 200, { devices, needPull });
+        }
+        if (route === "/voice/status" && req.method === "GET") {
+          const query = new URLSearchParams(req.url.split("?")[1] ?? "");
+          const painting = query.get("painting");
+          if (typeof painting !== "string" || !PAINTING_RE.test(painting))
+            return json(res, 400, { error: `非法皮肤名: ${painting}` });
+          const found = bakedModelOf(painting);
+          if (!found)
+            return json(res, 404, { error: `模型尚未烘焙: ${painting}` });
+          return json(res, 200, voiceStatus(found.dir, found.model.id));
         }
         if (route === "/job" && req.method === "GET") {
           return json(res, 200, job ?? { status: "idle" });
+        }
+        if (route === "/job/cancel" && req.method === "POST") {
+          if (!job || job.status !== "running")
+            return json(res, 200, { ok: false, status: job?.status ?? "idle" });
+          if (job.kind !== "voice")
+            return json(res, 409, { error: "当前任务不是语音下载任务" });
+          cancelJob?.();
+          return json(res, 200, { ok: true, job });
         }
         if (route === "/extract" && req.method === "POST") {
           let body = "";
@@ -406,6 +579,47 @@ export function catalogApi() {
                 job,
               });
             startJob(paintings, catalog, serial ?? null);
+            return json(res, 200, { ok: true, job });
+          });
+        }
+        if (route === "/voice" && req.method === "POST") {
+          let body = "";
+          req.on("data", (chunk) => {
+            body += chunk;
+          });
+          return req.on("end", () => {
+            let painting;
+            let serial;
+            try {
+              const data = JSON.parse(body);
+              painting = data.painting;
+              serial = data.serial;
+            } catch {
+              return json(res, 400, { error: "请求体不是合法 JSON" });
+            }
+            if (typeof painting !== "string" || !PAINTING_RE.test(painting)) {
+              return json(res, 400, { error: `非法皮肤名: ${painting}` });
+            }
+            if (serial !== undefined) {
+              if (typeof serial !== "string" || !SERIAL_RE.test(serial)) {
+                return json(res, 400, { error: `非法设备号: ${serial}` });
+              }
+              const online = queryDevices().filter(
+                (d) => d.state === "device",
+              );
+              if (!online.some((d) => d.serial === serial)) {
+                return json(res, 400, { error: `设备不在线: ${serial}` });
+              }
+            }
+            const found = bakedModelOf(painting);
+            if (!found)
+              return json(res, 404, { error: `模型尚未烘焙: ${painting}` });
+            if (job && job.status === "running")
+              return json(res, 409, {
+                error: "已有任务进行中，请稍候",
+                job,
+              });
+            startVoiceJob(found.model.id, serial ?? null);
             return json(res, 200, { ok: true, job });
           });
         }

@@ -1,5 +1,7 @@
 <script setup>
 /** 舞台右下角工具排（开关转发给 Stage 的 refs；交互点/誓约戒指是测试者功能，不随 dev 隐藏收起） */
+import VolumeControl from './VolumeControl.vue'
+
 defineProps({
   showHints: { type: Boolean, default: true },
   showDebug: { type: Boolean, default: false },
@@ -14,6 +16,7 @@ defineEmits(['toggle-hints', 'toggle-debug', 'toggle-inject', 'toggle-ripple', '
 
 <template>
   <div class="stage-toolbar">
+    <VolumeControl />
     <button v-if="!hideDev" class="hint-toggle" type="button" :class="{ on: showDebug }" @click="$emit('toggle-debug')">
       调试信息
     </button>

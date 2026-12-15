@@ -5,8 +5,9 @@
  * 经 matchDragFlag 门控选条目，动作单播结束后按条目收尾（换骨架皮肤/换待机变体/清轨）。
  *
  * 纯决策函数（matchDragEntry/resolveDragAction/canPlayAction）与 pixi 副作用分离，
- * 单测直接驱动纯函数；查看器无好感数据（favor 视为满足）、无音频链路（CV/BGM 事件
- * 只留 debug 痕迹）、无特效挂件（effect_* 事件只切内部标记）。
+ * 单测直接驱动纯函数；查看器无好感数据（favor 视为满足）、BGM/音效事件只留 debug 痕迹、
+ * 无特效挂件（effect_* 事件只切内部标记）；拖拽条目的 action_cv/finish_cv 经 onVoice
+ * 回调交挂载层按语音清单播放。
  */
 import { SKELETON_SCALE } from "./mount/spineFit.js";
 
@@ -139,7 +140,7 @@ export function createSpineInteraction(
   ctx,
   meta,
   model,
-  { idleName, skinName, debug = () => {} },
+  { idleName, skinName, debug = () => {}, onVoice = () => {} },
 ) {
   const dragData = meta.dragData;
   if (!dragData || !meta.hitAreas || !model.state) return null;
@@ -220,6 +221,9 @@ export function createSpineInteraction(
       onSettled?.();
       return;
     }
+    // 游戏 doDragAction 的 action_cv/finish_cv：action 事件回调起播（只响一次），finish 回调收尾播
+    let actionCvPending = pickFrom(entry?.actionCv, Math.random);
+    const finishCv = pickFrom(entry?.finishCv, Math.random);
     const entry0 = model.state.setAnimation(0, name, false);
     state.inAction = true;
     if (ctx._spineExprName) model.state.clearTrack(1);
@@ -228,7 +232,15 @@ export function createSpineInteraction(
     }
     const cleanup = () => model.state.removeListener(listener);
     const listener = {
-      event: (e) => handleSpineEvent(e.data?.name),
+      event: (e) => {
+        const eventName = e.data?.name;
+        handleSpineEvent(eventName);
+        if (eventName === "action" && actionCvPending) {
+          const cue = actionCvPending;
+          actionCvPending = null;
+          onVoice(cue);
+        }
+      },
       complete: (e) => {
         if (e !== entry0) return;
         cleanup();
@@ -236,6 +248,7 @@ export function createSpineInteraction(
         if (resolved?.changeIdle) state.idleName = resolved.changeIdle;
         state.inAction = false;
         playIdle();
+        if (finishCv) onVoice(finishCv);
         onSettled?.();
       },
       end: (e) => {

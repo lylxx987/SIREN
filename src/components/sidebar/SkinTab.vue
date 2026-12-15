@@ -1,11 +1,11 @@
 <script setup>
 import { computed, ref, toRef } from 'vue'
-import { ListFilter, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-vue-next'
+import { ListFilter, PanelLeftClose, PanelLeftOpen, Search, Volume2, VolumeX, X } from 'lucide-vue-next'
 import ScrollBar from './ScrollBar.vue'
 import { useSkinFilters } from './useSkinFilters.js'
 
 const props = defineProps({
-  /** [{ id, label, state, camp }]，state: baked=资源在盘 / cached=bundle 已拉 / remote=未拉取；camp 为阵营显示名 */
+  /** [{ id, label, state, camp, voice }]，state: baked=资源在盘 / cached=bundle 已拉 / remote=未拉取；camp 为阵营显示名；voice: ready=语音已下载 / missing=缺语音 / none=无语音 */
   tabs: { type: Array, required: true },
   /** v-model：当前选中项 id */
   modelValue: { type: String, default: '' },
@@ -94,6 +94,13 @@ const {
                 type="button" :title="`${tab.label ?? tab.id}（${tab.id}）· ${STATE_HINTS[tab.state ?? 'baked']}`"
                 @click="(tab.state ?? 'baked') === 'baked' ? $emit('update:modelValue', tab.id) : $emit('pull-request', tab)">
                 <span class="label">{{ tab.label ?? tab.id }}</span>
+                <span v-if="(tab.state ?? 'baked') === 'baked' && tab.voice && tab.voice !== 'none'" class="voice-tag"
+                  :class="tab.voice" role="img"
+                  :aria-label="tab.voice === 'ready' ? '语音资源已下载' : '缺少语音资源'"
+                  :title="tab.voice === 'ready' ? '语音资源已下载' : '缺少语音资源，打开皮肤后可在右下角下载'">
+                  <Volume2 v-if="tab.voice === 'ready'" :size="12" />
+                  <VolumeX v-else :size="12" />
+                </span>
                 <i v-if="tab.state" class="dot" :class="tab.state" />
               </button>
             </slot>
@@ -431,14 +438,37 @@ const {
 
 /* 状态圆点贴卡片右缘，与名字之间留白 */
 .card .dot {
-  margin-left: auto;
+  flex: none;
+  margin-left: 6px;
 }
 
 .label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font: 600 15px/1.3 system-ui, sans-serif;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 语音标记图标：有声喇叭绿=已下载可播放，静音喇叭暖色=缺语音待下载 */
+.card .voice-tag {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  border: 1px solid rgba(79, 192, 141, 0.35);
+  border-radius: 4px;
+  background: rgba(79, 192, 141, 0.1);
+  color: #4fc08d;
+}
+
+.card .voice-tag.missing {
+  border-color: rgba(232, 176, 111, 0.38);
+  background: rgba(232, 176, 111, 0.1);
+  color: #e8b06f;
 }
 </style>

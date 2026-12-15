@@ -108,8 +108,9 @@ function listRemoteBundles(serial, pkg, keyword) {
   const out = adb(["shell", "ls", "-l", remote], serial);
   const bundles = [];
   for (const line of out.replace(/\r/g, "").split("\n")) {
+    if (/^\s*total\s/.test(line)) continue;
     const name = line.trim().split(/\s+/).pop() ?? "";
-    if (!name || name.startsWith("total")) continue;
+    if (!name) continue;
     if (name.endsWith("_hx")) continue;
     if (keyword && !name.toLowerCase().includes(keyword.toLowerCase()))
       continue;

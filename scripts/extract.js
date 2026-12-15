@@ -45,6 +45,17 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BUNDLE_DIR = resolve(ROOT, ".tmp", "bundles");
 const MODEL_ROOT = resolve(ROOT, "models");
 
+function isCatalogPainting(id) {
+  try {
+    const cat = JSON.parse(readFileSync(resolve(ROOT, "public", "catalog.json"), "utf8"));
+    return cat.entries.some(
+      (e) => e.painting === id || (e.altPaintings ?? []).includes(id),
+    );
+  } catch {
+    return false;
+  }
+}
+
 const warn = (msg) => console.log(`[warn] ${msg}`);
 const info = (msg) => console.log(msg);
 // 管线进度里程碑：stdout 输出 [progress] <0-100> <阶段>，dev server 解析成 job.progress 透传前端进度条
@@ -112,10 +123,16 @@ async function main() {
     : bundlePath;
 
   const resPath = join(BUNDLE_DIR, `${modelId}_res`);
+  const mainBytes = toU8(readFileSync(bundlePath));
+  const resBundleBytes = existsFile(resPath)
+    ? toU8(readFileSync(resPath))
+    : isCatalogPainting(modelId)
+      ? mainBytes // 9.8 重导出：骨架内嵌主包、无 _res 的自包含 spine 皮肤（catalog 未收录的才是 changeskin 转场）
+      : null;
   await extractSkin({
     id: modelId,
-    mainBundleBytes: toU8(readFileSync(bundlePath)),
-    resBundleBytes: existsFile(resPath) ? toU8(readFileSync(resPath)) : null,
+    mainBundleBytes: mainBytes,
+    resBundleBytes,
     textureMode: "png",
     lua,
     skinRef: args.painting ?? (isFilePath(args.source) ? modelId : args.source),

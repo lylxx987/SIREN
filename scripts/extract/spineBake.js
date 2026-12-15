@@ -244,6 +244,8 @@ export async function bakeSpine(
     let atlasText = atlasTree
       ? (textAssets.get(BigInt(atlasTree.atlasFile.m_PathID)) ?? null)
       : null;
+    // hu_2 实测：atlasAssets 写成跨文件引用(m_FileID≠0)且指向别的皮肤 AtlasAsset，本地解析落空，按变体名兜底
+    if (!atlasText) atlasText = textByName(`${variant}.atlas`);
     // 4.x 导出的 atlasAssets 接线可能错挂（bawu_2 实测：非 hx SkeletonDataAsset 指向
     // hx Atlas）——按变体名匹配 .atlas TextAsset 纠偏，匹配不到才沿用原引用
     if (atlasText && atlasText.name !== `${variant}.atlas`) {

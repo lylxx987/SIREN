@@ -11,7 +11,7 @@
 // 说明:
 //     - models/ 默认进清理范围：大版本更新重导出后存量烘焙产物整体过期（残留旧产物会被
 //       新结构资源毒化），清掉重提；删除时保留 .gitkeep。清掉后需设备在线重拉 + 逐皮肤重烘焙。
-//     - 只清管线自己管理的路径（.tmp/bundles、设备索引 csv/txt、.tmp/lua、models/），
+//     - 只清管线自己管理的路径（.tmp/bundles、.tmp/voice、设备索引 csv/txt、.tmp/lua、models/），
 //       .tmp/ 下的手工排查文件（探针脚本、apk、截图、spine-decomp 等）一律不碰。
 //     - 清空设备索引后，下次 pull_bundles 会自动重拉索引；清空 Lua 快照后跑 pull_lua.js。
 
@@ -63,6 +63,7 @@ function sizeOf(path) {
 function collectTargets(args) {
   const targets = [
     { label: "bundle 缓存", path: join(TMP, "bundles") },
+    { label: "语音缓存", path: join(TMP, "voice") },
     ...INDEX_FILES.map((f) => ({
       label: "设备索引",
       path: join(TMP, f),

@@ -33,12 +33,13 @@ export const modelDir = (modelUrl) => impl.modelDir(modelUrl);
 
 /**
  * 模型同目录子资源 URL。两种形态，勿混用：
- * - metaSibling：入口文件名的后缀替换（suweiaitongmeng_3.model3.json -> suweiaitongmeng_3.l2d.json），
- *   用于 <id>.interaction.json / <id>.l2d.json / <id>.fades.json 这类带 id 前缀的元数据
+ * - metaSibling：入口文件名的后缀替换（suweiaitongmeng_3.model3.json -> suweiaitongmeng_3.l2d.json，
+ *   或 spine 的 <id>.spine.json -> <id>.voice.json），用于 <id>.profile.json / <id>.voice.json /
+ *   <id>.interaction.json / <id>.l2d.json / <id>.fades.json 这类带 id 前缀的元数据
  * - modelDir + rel：目录基座拼接，用于 motion File（"motions/x.motion3.json"）与 spine 骨架等真相对路径
  */
 export const metaSibling = (modelUrl, fileName) =>
-  modelUrl.replace(/model3\.json$/, fileName);
+  modelUrl.replace(/(?:model3|spine)\.json$/, fileName);
 
 /** 模型同目录子资源 URL：rel 可带子路径（"motions/x.motion3.json"），也可传 "" 取目录基座 */
 export const siblingModelUrl = (modelUrl, rel) => impl.modelDir(modelUrl) + rel;

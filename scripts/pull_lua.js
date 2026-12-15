@@ -28,7 +28,9 @@ const DEST = resolve(ROOT, ".tmp", "lua");
 
 const REPO = "AzurLaneTools/AzurLaneLuaScripts";
 const BRANCH = "main";
-const RAW = `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
+const RAW =
+  process.env.LUA_RAW_BASE ||
+  `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
 
 // 上游按服务器分目录，结构一致（CN/EN/JP/KR/TW）
 const SERVERS = ["CN", "EN", "JP", "KR", "TW"];

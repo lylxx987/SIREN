@@ -10,12 +10,13 @@
  */
 import { Container, Loader } from "pixi.js";
 import { Spine, SpineParser } from "@pixi-spine/all-4.1";
-import { fetchJsonStrict, modelDir } from "../../platform/assets.js";
+import { fetchJson, fetchJsonStrict, metaSibling, modelDir } from "../../platform/assets.js";
 import { expressionOverlays } from "../expressions.js";
 import { createSpineInteraction } from "../interaction.js";
 import { installSpineFreezeWatchdog } from "./diagnostics.js";
 import { fitSpine, SKELETON_SCALE } from "./spineFit.js";
 import { waitRevealGate } from "../../stage/reveal.js";
+import { playVoice, voiceDragUrls } from "../../stage/voice.js";
 
 export async function mountSpineModel(ctx, url, variantOverride) {
   ctx._mounting = true;
@@ -46,11 +47,17 @@ async function mountSpineInner(ctx, url, variantOverride) {
   // 换出动画并行加载期（_revealHold）旧模型的 change_out 还在播，定格窗口保持到闸门放行
   if (!ctx._revealHold) ctx._holdPose = null;
 
-  // 元数据：分区表（parts，分层预制体组装序）与骨架变体表（spineBake.js 产物）
-  const meta = await fetchJsonStrict(url);
+  // 元数据：分区表（parts，分层预制体组装序）与骨架变体表（spineBake.js 产物）；
+  // 档案页词条清单与语音清单同目录并行取（缺失返回 null，回退为动画名清单）
+  const [meta, profile, voice] = await Promise.all([
+    fetchJsonStrict(url),
+    fetchJson(metaSibling(url, "profile.json")),
+    fetchJson(metaSibling(url, "voice.json")),
+  ]);
   if (stale()) return;
   ctx._spineMeta = meta;
   ctx._spineUrl = url;
+  ctx.profile = profile?.entries ?? null;
   const base = modelDir(url);
 
   // pixi-spine 的 ESM 在 import 时自动把解析中间件注册进 Loader 全局插件表
@@ -275,6 +282,10 @@ async function mountSpineInner(ctx, url, variantOverride) {
     idleName: firstStart,
     skinName: model.skeleton?.skin?.name ?? null,
     debug: (line) => console.info(`[spine] ${line}`),
+    onVoice: (cue) => {
+      if (ctx.model !== model) return;
+      playVoice(voiceDragUrls(url, voice, cue));
+    },
   });
   // 触发面板分派：变体名走重挂切换，其余按动画名就地单发（播完回落 starting 循环并重挂
   // 默认表情层——单发动作自带整脸 attachment 时间轴，播挂期间 track 1 必须停挂让位）。
@@ -312,5 +323,5 @@ async function mountSpineInner(ctx, url, variantOverride) {
     };
     model.state.addListener(listener);
   };
-  ctx.emit("motions", [...variantNames, ...animNames]);
+  ctx.emit("motions", [...variantNames, ...animNames], ctx.profile, voice ?? null);
 }

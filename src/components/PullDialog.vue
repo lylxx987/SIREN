@@ -4,11 +4,12 @@ import { X } from 'lucide-vue-next'
 
 /**
  * 拉取确认/进度浮层：点未烘焙条目时弹出，确认后由 dev server 跑
- * "adb 拉取 bundle -> extract.js 烘焙"（bundle 全在盘时服务端跳过拉取直接烘焙），
- * 前端轮询 /api/job 展示进度。完成时 emit('baked', painting) 交由父层刷新清单并加载。
+ * "adb 拉取 bundle -> extract.js 烘焙"（bundle 全在盘时服务端跳过拉取直接烘焙）。
+ * 前端轮询 /api/job 展示进度，完成时 emit('baked', id) 交由父层刷新清单并加载。
+ * 语音下载已改为右下角非阻塞卡片（VoiceDownloadCard.vue），不占用本弹层。
  */
 const props = defineProps({
-  /** 拉取目标 SkinTab 条目 { id, label }；null = 关闭 */
+  /** 拉取目标 { id, label, form? }；null = 关闭 */
   target: { type: Object, default: null },
 })
 const emit = defineEmits(['close', 'baked'])
@@ -25,9 +26,11 @@ let pollTimer = null
 const online = computed(() => devices.value.filter((d) => d.state === 'device'))
 /** 双形态条目（SkinTab 条目带 alt，基底 L2D 或 spine）：一次拉全两套资源，切形态不再二次拉取 */
 const isDual = computed(() => !!props.target?.alt)
-const phaseText = computed(() =>
-  job.value?.phase === 'extract' ? '正在解包烘焙…' : '正在拉取 bundle…',
-)
+const phaseText = computed(() => {
+  if (job.value?.phase === 'extract') return '正在解包烘焙…'
+  if (job.value?.phase === 'voice') return '正在下载语音资源…'
+  return '正在拉取 bundle…'
+})
 const logTail = computed(() => (job.value?.log ?? []).slice(-5).join('\n'))
 /** 服务端聚合的进度（{ percent, label }，percent 为 null 表示不定态） */
 const progress = computed(() => job.value?.progress ?? null)

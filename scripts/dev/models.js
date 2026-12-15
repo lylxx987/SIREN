@@ -97,12 +97,39 @@ export function scanModels(modelsDir = resolve(ROOT, "models")) {
 }
 
 /**
+ * 解析单段 Range 头（bytes=start-end / start- / -suffix）。
+ * 返回 null 表示无 Range 或语法不识（按整文件 200 响应）；
+ * 返回 { unsatisfiable: true } 表示越界/非法区间（应回 416）。
+ */
+export function parseByteRange(header, size) {
+  if (typeof header !== "string" || !header.trim()) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m) return null;
+  const [, rawStart, rawEnd] = m;
+  if (!rawStart && !rawEnd) return null;
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return { unsatisfiable: true };
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(rawStart);
+  if (!Number.isSafeInteger(start) || start >= size) return { unsatisfiable: true };
+  const end =
+    rawEnd === ""
+      ? size - 1
+      : Math.min(Number(rawEnd), size - 1);
+  if (!Number.isSafeInteger(end) || end < start) return { unsatisfiable: true };
+  return { start, end };
+}
+
+/**
  * 模型放在仓库根目录 models/（游戏资产不入库，也刻意不在 public/ 里）。
  * dev server 用这个中间件把 /models/* 映射过去：manifest.json 每次请求实时
  * 扫描目录生成，其余文件按静态资源直接读盘——不参与构建，也没有清单文件。
+ * 缺失文件直接 404（不能 next 落进 Vite SPA fallback 回 index.html）；
+ * WAV 等媒体须带 Content-Length 与字节 Range 支持，避免浏览器把时长判成 Infinity。
  */
-export function serveModels() {
-  const modelsDir = resolve(ROOT, "models");
+export function serveModels(modelsDir = resolve(ROOT, "models")) {
   return {
     name: "serve-models",
     configureServer(server) {
@@ -116,8 +143,19 @@ export function serveModels() {
         }
         const file = resolve(modelsDir, "." + join("/", rel));
         const inside = file === modelsDir || file.startsWith(modelsDir + sep);
-        if (!inside || !existsSync(file) || !statSync(file).isFile())
-          return next();
+        let stat = null;
+        if (inside) {
+          try {
+            stat = statSync(file);
+          } catch {}
+        }
+        if (!stat || !stat.isFile()) {
+          res.statusCode = 404;
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          return res.end("Not found");
+        }
+        if (req.method !== "GET" && req.method !== "HEAD") return next();
         res.setHeader(
           "Content-Type",
           MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
@@ -125,15 +163,43 @@ export function serveModels() {
         // 贴图量 30-40MB/皮肤且无版本化 URL：ETag 条件缓存让重复切换只发
         // 304 空响应；no-cache=每次仍须回源验证，重烘焙改文件（mtime/size 变）
         // 后 ETag 失效自动回源，不会吃到旧贴图
-        const stat = statSync(file);
         const etag = `W/"${Math.round(stat.mtimeMs)}-${stat.size}"`;
         res.setHeader("ETag", etag);
         res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Accept-Ranges", "bytes");
         if (req.headers["if-none-match"] === etag) {
           res.statusCode = 304;
           return res.end();
         }
-        createReadStream(file).pipe(res);
+        const range = parseByteRange(req.headers.range, stat.size);
+        if (range?.unsatisfiable) {
+          res.statusCode = 416;
+          res.setHeader("Content-Range", `bytes */${stat.size}`);
+          return res.end();
+        }
+        let streamOpts;
+        if (range) {
+          res.statusCode = 206;
+          res.setHeader(
+            "Content-Range",
+            `bytes ${range.start}-${range.end}/${stat.size}`,
+          );
+          res.setHeader("Content-Length", range.end - range.start + 1);
+          streamOpts = { start: range.start, end: range.end };
+        } else {
+          res.setHeader("Content-Length", stat.size);
+        }
+        if (req.method === "HEAD") return res.end();
+        const stream = createReadStream(file, streamOpts);
+        stream.on("error", (err) => {
+          if (!res.headersSent) {
+            res.statusCode = 500;
+            res.end();
+          } else {
+            res.destroy(err);
+          }
+        });
+        stream.pipe(res);
       });
     },
   };
