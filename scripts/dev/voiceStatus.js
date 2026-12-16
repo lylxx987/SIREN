@@ -2,22 +2,16 @@
 // 打开皮肤时由 /api/voice/status 决定是否弹下载确认，/api/device?mode=voice 决定是否需要 adb。
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import {
   dragCueNames,
   neededCueNames,
+  VOICE_BANKS_DIR,
   VOICE_COMPLETE_MARKER,
-} from "../pull_voice.js";
+} from "../voicePlan.js";
 
-export const VOICE_BANKS_DIR = resolve(
-  import.meta.dirname,
-  "..",
-  "..",
-  ".tmp",
-  "voice",
-  "banks",
-);
+export { VOICE_BANKS_DIR };
 
 function readJson(path) {
   try {
@@ -49,10 +43,20 @@ export function voiceAssetPaths(manifest, dragNames = []) {
   return out;
 }
 
+function readMarkerFiles(path) {
+  try {
+    const data = JSON.parse(readFileSync(path, "utf8"));
+    return Array.isArray(data?.files) ? data.files : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 打开皮肤时的语音资产状态：
  * needsDownload = 该皮肤存在可下载的语音清单（manifest 缺省视为待回填，先跑一次语音任务）
- * ready = 已下载过（完成标记，或本地已有任一预期 WAV）
+ * ready = 完成标记清单里的文件都在盘，或本地已有覆盖主 bank 的预期 WAV；
+ * 空标记 / 只剩非主 bank 文件（如仅 gift）不视为已下载
  */
 export function voiceStatus(modelDir, modelId, exists = existsSync) {
   const manifest = voiceManifestOf(modelDir, modelId);
@@ -60,14 +64,37 @@ export function voiceStatus(modelDir, modelId, exists = existsSync) {
     return { needsDownload: true, ready: false, reason: "missing-manifest" };
   if (!manifest.banks?.main)
     return { needsDownload: false, ready: true, reason: "no-voice" };
-  if (exists(join(modelDir, "voice", VOICE_COMPLETE_MARKER)))
-    return { needsDownload: true, ready: true, reason: "complete" };
   const dragNames = voiceDragNamesOf(modelDir, modelId, manifest);
   const paths = voiceAssetPaths(manifest, dragNames);
   if (!paths.length)
     return { needsDownload: false, ready: true, reason: "no-cues" };
-  if (paths.some((rel) => exists(join(modelDir, rel))))
-    return { needsDownload: true, ready: true, reason: "assets" };
+  const mainPrefix = `voice/${manifest.banks.main}/`;
+  const needsMain = paths.some((rel) => rel.startsWith(mainPrefix));
+  const isMain = (rel) => rel.startsWith(mainPrefix);
+  const assetExists = (rel) => exists(join(modelDir, rel));
+  const present = paths.filter(assetExists);
+  const assetsReady =
+    present.length > 0 && (!needsMain || present.some(isMain));
+  const markerPath = join(modelDir, "voice", VOICE_COMPLETE_MARKER);
+  if (exists(markerPath)) {
+    const listed = readMarkerFiles(markerPath);
+    if (listed) {
+      const expected = new Set(paths);
+      const valid = listed.filter(
+        (rel) => typeof rel === "string" && expected.has(rel),
+      );
+      if (
+        valid.length > 0 &&
+        (!needsMain || valid.some(isMain)) &&
+        valid.every(assetExists)
+      )
+        return { needsDownload: true, ready: true, reason: "complete" };
+    } else if (assetsReady) {
+      // 旧版纯时间戳标记同样要实际文件校验，不单独信任标记本身
+      return { needsDownload: true, ready: true, reason: "complete" };
+    }
+  }
+  if (assetsReady) return { needsDownload: true, ready: true, reason: "assets" };
   return { needsDownload: true, ready: false, reason: "missing-assets" };
 }
 

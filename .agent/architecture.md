@@ -13,6 +13,7 @@ src/stage/ 是皮肤类型无关的舞台共享层，不 import 任何类型目�
 | 逻辑 | 位置 |
 |---|---|
 | 挂载总入口（url 以 .spine.json 结尾分流 spine 链，两条链均动态 import） | mount.js `mountModel()` |
+| 语音清单解析、WAV PCM 振幅、音量与播放（振幅供口型层读取） | voice.js `voiceUrls()` / `voiceActionUrls()` / `voiceDragUrls()` / `parseWavPcm()` / `wavRmsAt()` / `voiceAmplitude()` / `playVoice()` / `stopVoice()` |
 | 揭幕时序（形态切换闸门等待循环 + 两帧后揭幕序列，两链共用） | reveal.js `waitRevealGate()` / `scheduleReveal()` |
 | 拖拽视线跟随与手势分发（mesh 命中消费 ctx.meshHitTest 注入） | gestures.js `createGestures()` → `followGaze()` / `resetGaze()` / `machineZonesAt()` |
 | 相机取景与锚点（游戏三层取景链 + 按宽适配 + userView 三轴、spine 分支转发，语义见 runtime.md 取景节） | camera.js `createCamera()` → `fitModel()` / `measureScene()` / `pickAnchorX()` |
@@ -26,6 +27,7 @@ src/stage/ 是皮肤类型无关的舞台共享层，不 import 任何类型目�
 | 挂载内嵌诊断（锚点元凶自动取证、60 帧探针） | mount/diagnostics.js `maybeAnchorSweep()` / `installFrameProbe()` |
 | 动作播放、动作变体切换、就地复位 | motion/actions.js `createActions()` → `playMotion()` / `resetInteraction()` / `handleHitAreas()` |
 | 誓约戒指（Paramring 逐帧写） | fx/ring.js `RING_PARAM` / `createOathRing()` |
+| 语音口型驱动（振幅包络平滑 → 口参数覆写） | fx/lipsync.js `detectMouthParams()` / `createLipSync()` |
 | 调色板 keyform 颜色动画 | fx/palette.js `installPalette()`；渲染补丁 fx/colorPatches.js `installColorPatch()` |
 | effect 组常驻氛围层（贝塞尔曲线采样叠加） | fx/ambient.js `loadAmbient()` / `sampleCurve()` |
 | 曲线目标序归一化（混排修复的运行时侧） | motion/patches.js `normalizeCurveTargetOrder()` / `installMotionPatches()` |
@@ -65,7 +67,7 @@ src/stage/ 是皮肤类型无关的舞台共享层，不 import 任何类型目�
 
 ## 前端界面
 
-- App.vue 总入口；components/stage/（Stage.vue 双类型通用舞台壳 + stageContext.js ctx 工厂 + stageLifecycle.js pixi 装配/销毁 + usePersistedFlag.js 持久化开关）；components/hud/（HudPanel.vue 面板壳 + Toolbar.vue 工具排 + GroupSection.vue 折叠组壳 + groups/ 六面板组 + panelGroups.js 分组开合持久化 + panel.css 共享样式）；components/sidebar/（SkinTab.vue 皮肤页 + useSkinFilters.js 筛选状态 + StateTab.vue 状态页 + ScrollBar.vue）；components/PullDialog.vue 拉取浮层。
+- App.vue 总入口；components/stage/（Stage.vue 双类型通用舞台壳 + stageContext.js ctx 工厂 + stageLifecycle.js pixi 装配/销毁 + usePersistedFlag.js 持久化开关）；components/hud/（HudPanel.vue 面板壳 + Toolbar.vue 工具排 + GroupSection.vue 折叠组壳 + groups/ 六面板组 + panelGroups.js 分组开合持久化 + panel.css 共享样式）；components/sidebar/（SkinTab.vue 皮肤页 + useSkinFilters.js 筛选状态 + StateTab.vue 状态页 + ScrollBar.vue）；components/PullDialog.vue 拉取浮层；components/VoiceDownloadCard.vue 语音下载卡（缺语音提示/进度/取消）。
 
 ## 提取与工具链（scripts/）
 
@@ -73,7 +75,7 @@ src/stage/ 是皮肤类型无关的舞台共享层，不 import 任何类型目�
 |---|---|
 | 提取/烘焙主脚本 | extract.js（用法见 docs/unpack.md）；内存编排入口 extract/api.js `extractSkin()`（L2D 分支实现在 l2d/extract.js `extractL2d()`） |
 | bundle 解包、哈希死绑定、层级构建 | scripts/extract/core/bundle.js `loadBundle()` / `resolveHashBindings()` / `buildHierarchy()` |
-| lua 模板解析（offset/位移表与机器条目解耦等约定见 extract.md） | 规范表解析与共享读取器 scripts/extract/core/lua.js `readAllSkinTemplates()` / `readTableById()` / `readCharacterVoice()` / `findDefaultSkinId()` / `tierText()`；l2d.json 烘焙 scripts/extract/l2d/l2dBake.js `bakeL2dFromSources()` / `parseShipL2d()` / `readMainuiShift()` / `idleIndex()` |
+| lua 模板解析（offset/位移表与机器条目解耦等约定见 extract.md） | 规范表解析与共享读取器 scripts/extract/core/lua.js `readAllSkinTemplates()` / `readTableById()` / `readCharacterVoice()` / `findDefaultSkinId()` / `tierText()` / `resolveSkinRef()`；l2d.json 烘焙 scripts/extract/l2d/l2dBake.js `bakeL2dFromSources()` / `parseShipL2d()` / `readMainuiShift()` / `idleIndex()`；profile/voice 烘焙 scripts/extract/l2d/profileBake.js `bakeProfileFromSources()`、scripts/extract/core/voiceBake.js `bakeVoiceFromSources()` |
 | moc3 参数节表 | scripts/extract/l2d/moc3.js `moc3ParamTables()` |
 | 动作转换（流式帧、常量段、分组） | scripts/extract/l2d/motion3.js `convertClip()` / `constantKeys()` / `denseKeys()` / `clipGroup()`；交互状态首末值 scripts/extract/l2d/motionState.js `clipBoundaryState()` / `clipEvents()` |
 | physics Normalization 注入 | scripts/extract/l2d/physics.js `injectPhysicsNormalization()` |
@@ -82,7 +84,8 @@ src/stage/ 是皮肤类型无关的舞台共享层，不 import 任何类型目�
 | spine 皮肤烘焙（双 bundle、变体表、产物布局） | scripts/extract/spine/bake.js `isSpineBundle()` / `bakeSpine()` / `resolveComposition()`；取景与触区几何 spine/geometry.js `cameraCoverRects()` / `resolveHitAreaRects()` |
 | animator 路由与 fades 表 | scripts/extract/l2d/animator.js `animatorRouting()` / `animatorFades()` |
 | 客户端拉取 | pull_bundles.js / pull_cs.js / pull_lua.js（原理见 docs/azurlane.md） |
-| dev server 白名单与单任务槽 | scripts/dev/api.js、scripts/dev/models.js |
+| dev server 白名单与单任务槽、迟到取消裁决 | scripts/dev/api.js `resolveCancelRequest()`、scripts/dev/models.js |
+| 语音资产下载与清单回填（共享规划件）、就绪判定 | pull_voice.js `buildDecodeArgs()` / `resolveDecoder()`；bake_voice.js；voicePlan.js `dragCueNames()` / `neededCueNames()` / `planVoiceCopies()` / `voiceEntryComplete()`；dev/voiceStatus.js `voiceStatus()` / `voiceAssetPaths()` / `voiceNeedsDevice()` / `voiceStateOf()` |
 
 ## 测试
 
@@ -91,4 +94,4 @@ src/stage/ 是皮肤类型无关的舞台共享层，不 import 任何类型目�
 ## 资产边界
 
 - 仓库零游戏资产：模型在根目录 models/（dev 中间件伺服，不在 public/）；public/ 下自绘资源（如 effects/click/click.png）属查看器自有资产；版权条款见 README。
-- tools/ 内为随仓库分发的第三方工具（adb、Il2CppDumper），非本项目代码。
+- tools/ 内为随仓库分发的第三方工具（adb、Il2CppDumper、vgmstream），非本项目代码。

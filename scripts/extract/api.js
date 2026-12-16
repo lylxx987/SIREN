@@ -75,7 +75,7 @@ function spineDisplayName(templateText, modelId) {
 function emitVoiceManifest({ lua, skinRef, id, dir, emit, info, warn }) {
   if (!lua || !lua.characterVoice || !lua.skinWords) return;
   try {
-    const product = bakeVoiceFromSources(lua, skinRef, { info, warn });
+    const product = bakeVoiceFromSources(lua, skinRef);
     emit(`${id}.voice.json`, jsonBytes(product, null, 2));
     info(
       `  voice: ${dir}/${id}.voice.json（${product.banks?.main ?? "无 bank"}，${Object.keys(product.cues).length} 条 cue）`,

@@ -25,11 +25,18 @@
 
 ## 查看器实现
 
-- 烘焙：`scripts/extract/lua.js` `bakeVoiceFromSources()` → `<id>.voice.json`（api.js 在 L2D 与 spine 皮肤分支均触发，快照缺表时跳过）。产物含 `skin_id`/`painting`/`ship_group`/`group_index`/`voice_key`、三套 `banks`（`main`/`battle`/`gift`，无 voice_key 时为 null）与 `cues` 映射。
+- 烘焙：`scripts/extract/core/voiceBake.js` `bakeVoiceFromSources()` → `<id>.voice.json`（api.js 在 L2D 与 spine 皮肤分支均触发，快照缺表时跳过）。产物含 `skin_id`/`painting`/`ship_group`/`group_index`/`voice_key`、三套 `banks`（`main`/`battle`/`gift`，无 voice_key 时为 null）与 `cues` 映射。皮肤引用解析走 `scripts/extract/core/lua.js` `resolveSkinRef()`（l2d/profile/voice 烘焙共用）。
 - `cues` 键对齐 profile.json 的 `key`：普通词条用 `character_voice.key`，差分 Ex 用 `<key>_ex`，追加主界面段用 `main_<slot>`；值为 `{ bank, names }`，`names` 按优先序给候选 cue 名（变体在前、基础在后），供运行时播放时按 bank 查 cue。
 - 本地播放资产约定：模型同目录 `voice/<bankName>/<cue>.wav`，`bankName` 取 `voice.json.banks[bank]`（`main`/`battle`/`gift` 分别对应 `cv-<voice_key>` / `cv-<voice_key>-battle` / `cv-<voice_key>-gift`），文件名为 `cues[key].names` 的 cue 候选名。仓库与提取管线不落任何游戏音频资产，音频需用户本机按清单解码/转码后按该结构放置（`models/` 为 gitignore 目录）。
+- 语音规划与落盘共用件：`scripts/voicePlan.js` 提供 `dragCueNames()`/`neededCueNames()`/`planVoiceCopies()`/`voiceEntryComplete()` 及 `VOICE_COMPLETE_MARKER`/`VOICE_CACHE_DIR`/`VOICE_BANKS_DIR`；dev 状态判定与 CLI 不再互相 import。`scripts/pull_voice.js` `runVoice()` 逐模型记录实际写入 WAV 与复制失败，仅当全部所需 bank（`neededCueNames()` 的键）都有文件落盘且无复制失败才写 `voice/.complete`，内容为 `{ completedAt, files }` 清单；不满足时删除旧标记。
+- dev 就绪判定：`scripts/dev/voiceStatus.js` `voiceStatus()` 不盲信 `.complete`——JSON 标记的 `files` 需非空、覆盖主 bank（存在主 bank 词条时）且逐文件在盘；旧版纯时间戳标记同样要求实际主 bank WAV 在盘；空标记或仅 gift bank 文件不视为已下载。`voiceAssetPaths()`/`voiceNeedsDevice()`/`voiceStateOf()` 复用同一规划件。
 - 播放链：`src/l2d/mount/l2dMount.js` 并行加载 `<id>.profile.json` 与 `<id>.voice.json`，并随 `motions` 事件上报；`src/App.vue` `onStageMotions()` 保存清单，`playTrigger()` 以词条 `key` 经 `src/stage/voice.js` `voiceUrls()` 解析候选 WAV，`playVoice()` 按优先序尝试、缺文件/解码失败回落下一候选，`stopVoice()` 在重播、切皮肤、切形态与卸载时打断。`src/platform/assets.js` `resolveAssetUrl()` 为 Audio 提供与 `fetchAsset()` 同一虚拟路径翻译。
 - 人物交互点点击语音：`src/l2d/mount/l2dMount.js` 把 `{ url, manifest: voice }` 挂到 `ctx.voice`；`src/l2d/motion/actions.js` `handleHitAreas()` 在反应动作实际起播后以动作组名经 `voiceActionUrls()`（`voiceKeyForAction()` + `voiceUrls()`）解析候选并 `playVoice()`（`touch_head`/`touch_body`/`touch_special` 分别映射 `headtouch`/`touch`/`touch2`），无对应词条的动作组不打断在播语音。spine 拖拽条目的 `action_cv`/`finish_cv` 由 `src/spine/interaction.js` `playAction()` 经 `onVoice` 回调交 `src/spine/mount/spineMount.js` 以 `voiceDragUrls()` 播放。
+- 口型元数据：`scripts/extract/l2d/extract.js` 收集 `CubismMouthController`/`CubismCriSrcMouthInput`/`CubismMouthParameter` 烘焙 `<id>.mouth.json`（`params`/`blendMode`/`gain`/`smoothing`，模板 `lip_sync_gain`/`lip_smoothing` 非零时覆盖 prefab 值）；缺失时 `src/l2d/fx/lipsync.js` `detectMouthParams()` 按参数名识别口参数。
+- 运行时口型层：`src/l2d/fx/lipsync.js` `createLipSync()` 在 `src/l2d/mount/l2dMount.js` 注册到 `afterMotionUpdate`，用 `voiceAmplitude()` 覆写口参数（无语音不落笔，交由动作曲线）。振幅经软饱和 `1 - exp(-amp * gain)` 映射，不硬钳成 1；默认非对称包络平滑（张嘴 τ=40ms、闭嘴 τ=120ms）；`mouth.json` 的 `smoothing` 按每档 100ms 折算附加时间常数（`META_SMOOTHING_TAU_SCALE = 0.1`）：张嘴 τ += smoothing×50ms、闭嘴 τ += smoothing×100ms，0 档保留默认。语音结束后渐闭至默认再停止写参，非 Override 混合模式停止时不回写默认值。
+- 口型振幅与播放时钟：`src/stage/voice.js` `wavRmsAt()` 默认窗口按采样率取约 25ms（不再固定 256 采样）；`voiceAmplitude()` 经 `playbackSeconds()` 取播放位置，`currentTime` 未变化时用墙钟外推（上限 0.25s），变化即重新对齐。
+- 恒 0 根 `MouthOpening` 迁移曲线不得覆盖原生口参数曲线：提取侧 `scripts/extract/l2d/motion3.js` `convertClip()` 丢弃与原生曲线同 id 的恒 0 迁移曲线，旧烘焙产物加载期由 `src/l2d/motion/patches.js` `pruneShadowedConstantCurves()` 清理。
+- dev 语音接口：`/api/voice`、`/api/voice/status`、`/api/device?mode=voice` 先校验目录白名单（含双形态 `altPaintings`）；`/api/job/cancel` 接受可选 body `{ startedAt }`，由 `scripts/dev/api.js` `resolveCancelRequest()` 裁决（仅语音任务可取消，不匹配返回 `{ ok:false, reason:"stale" }` 且不调用 `cancelJob`）。`src/components/VoiceDownloadCard.vue` `start()` 对迟到响应补发取消时只带该次响应 `job.startedAt`，避免误杀新任务。
 
 ## 探针记录
 

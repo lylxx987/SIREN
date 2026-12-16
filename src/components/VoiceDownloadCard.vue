@@ -204,8 +204,16 @@ async function start() {
     const body = await r.json()
     if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`)
     if (!card.value || card.value.id !== target.id || card.value.phase !== 'progress') {
-      // 请求返回前卡片已被取消/关闭：服务端任务可能刚启动，补发取消避免后台空跑
-      fetch('/api/job/cancel', { method: 'POST' }).catch(() => {})
+      // 请求返回前卡片已被取消/关闭：仅当服务端当前任务仍是本次响应启动的任务时才补发取消，
+      // 避免迟到响应误杀另一个新启动的下载任务
+      const startedAt = body.job?.startedAt
+      if (Number.isFinite(startedAt)) {
+        fetch('/api/job/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ startedAt }),
+        }).catch(() => {})
+      }
       return
     }
     job.value = body.job

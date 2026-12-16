@@ -33,7 +33,7 @@
 - ship_skin_words 的 sharecfg 侧是 `__stream__` 偏移存根，全量条目只在 sharecfgdata 侧，读错侧拿不到数据。
 - 台词数据缺皮肤条目回退同舰组默认皮肤（`skin_type === -1` 最低 id，core/lua.js `findDefaultSkinId()`）。
 
-## voice.json 烘焙（extract/lua.js `bakeVoiceFromSources()`）
+## voice.json 烘焙（extract/core/voiceBake.js `bakeVoiceFromSources()`）
 
 - 语音清单产物，api.js `emitVoiceManifest()` 在 L2D 与 spine 皮肤分支均触发（快照缺 character_voice/ship_skin_words 时跳过）；数据源同 profile.json 三张表，语义与设备侧契约见 voice.md。
 - 产物含 `voice_key`/`group_index`、`banks`（main/battle/gift 三套 CRI bank 名）与 `cues`（键对齐 profile.json 的 key，值为 `{ bank, names }` 候选 cue 名列表）。

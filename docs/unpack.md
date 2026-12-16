@@ -109,6 +109,12 @@ ani 皮肤产物与 L2D 皮肤同目录约定（见第 4 节）。
 - `covers`（extract/spine/geometry.js `cameraCoverRects()`）：转场骨架的镜头骨（如 jianwu3c 的 jingtou）被动画推拉，主画面四边形经镜头链全程变换的**时间交集矩形**按动画名归档（挂载本地 px，y-down）——查看器以 contain 语义贴合该矩形并附加 10% 安全余量，保证整段动画主画面恒覆盖视口（房间贴图边缘为羽化笔触，精确贴合会透底）；
 - 游戏端控制层为事件驱动：骨架事件 `action` = 换挂时机、`finish` = 换入动画时机（change_in 缺失回落 login）、finish 后延迟收覆盖层。查看器按此还原，但该链路整体处于探查阶段，实机对照与行为学挖掘未完成（详见仓库 `.agent/changeskin.md`，未定案）。
 
+### 3.6 语音清单与口型元数据
+
+- `<id>.voice.json` 由 `character_voice` / `ship_skin_words` / `ship_skin_words_extra` 烘焙：`banks` 给三套 CRI bank 名，`cues` 键对齐 `profile.json` 词条 key，值为 `{ bank, names }` 候选 cue 名（按优先序回落）；spine 拖拽 CV 不进清单，由 `dragData` 的 `actionCv`/`finishCv` 在运行时展开。`scripts/bake_voice.js` 可为存量模型补齐清单。
+- `<id>.mouth.json` 由 prefab 内 `CubismMouthController`/`CubismCriSrcMouthInput`/`CubismMouthParameter` 烘焙，记录口参数、混合模式、增益与平滑档位；模板 `lip_sync_gain`/`lip_smoothing` 非零时覆盖 prefab 值。缺失时查看器按口参数名自动识别。
+- 提取脚本不生成音频文件：`scripts/pull_voice.js` 用 adb 从设备拉取 `cue/cv-*.b`、以 `vgmstream-cli` 解码并硬链接到模型目录 `voice/<bank>/<cue>.wav`；音频产物只留在本机 `models/`，不入库。
+
 ## 4. 产物与用途
 
 ```text
@@ -120,6 +126,8 @@ ani 皮肤产物与 L2D 皮肤同目录约定（见第 4 节）。
 ├── <id>.interaction.json  # Animator 路由、事件和参数状态
 ├── <id>.l2d.json          # ship_l2d 参数机与联动配置
 ├── <id>.profile.json      # 档案页词条按钮清单（character_voice 滤网产物）
+├── <id>.voice.json        # 语音清单（bank 与词条候选 cue 映射）
+├── <id>.mouth.json        # 语音口型元数据（口参数、增益、平滑档位、混合模式）
 ├── <id>.fades.json        # Animator 转场时长表（逐 clip 交叉渐变秒数）
 ├── <id>.defaults.json     # 参数默认值、最小值和最大值
 ├── <id>.inventory.json    # bundle 全量解析参考
@@ -140,7 +148,9 @@ ani（spine）皮肤的产物布局：
 ├── <变体>.json            # spine 4.1 JSON（官方方言，pixi-spine all-4.1 加载）
 ├── <变体>.skel            # 原始 .skel 字节归档
 ├── <变体>.atlas           # 图集描述文本（4.x 原文剥离 pma 假声明后落盘）
-└── <atlas 页名>.png       # 贴图（top-down 行序）
+├── <atlas 页名>.png       # 贴图（top-down 行序）
+├── <id>.voice.json        # 语音词条清单（同 L2D；`voice/` 子目录 WAV 由 pull_voice.js 本地解码）
+└── <id>.mouth.json        # 口型元数据（同 L2D）
 ```
 
 这些文件的关系不是简单的格式转换：
@@ -166,6 +176,7 @@ ani（spine）皮肤的产物布局：
 | `listener_data`                | 机器间参数联动与 idle 换挡               |
 | `effect` AnimationClip         | 常驻氛围参数叠加                         |
 | `character_voice` 词条 × 台词数据 | 状态触发面板词条按钮（profile.json：游戏档案页同款滤网，主界面词数截断、好感度追加段与差分 Ex 按钮；解锁类门控全部放开，仅 `-1` 词条保留隐藏；Ex 动作缺失回落基础动作） |
+| 语音清单 + 本机 WAV 资产 | 词条/点击/拖拽语音播放（voice.json + `voice/<bank>/<cue>.wav`，缺候选依次回落；播放振幅驱动 mouth.json 口型覆写） |
 | SkeletonDataAsset / .skel / .atlas | ani 皮肤骨架动画（spine 4.3 → 4.1 JSON，pixi-spine all-4.1 加载；initialSkin 语义回落 skins[1]，变体切换重挂） |
 | `change_skin` 配置 + changeskin 转场骨架 | 双形态形态开关的全屏转场覆盖层（骨架事件 `action`/`finish` 驱动换挂与换入；探查阶段，见 3.5 节） |
 
@@ -175,7 +186,7 @@ ani（spine）皮肤的产物布局：
 
 - 未取得 Lua 快照时，`l2d.json` 不完整，参数机层会被跳过；
 - 个别 CRC32 绑定可能无法映射到 Transform，脚本会告警并保留原始绑定；
-- 口型和 CRI 语音驱动不在提取范围内；
+- 口型元数据与语音清单随快照烘焙，但音频文件不在提取产物内：需由 `scripts/pull_voice.js` 从设备解码 CRI ACB 到本地 `voice/`（仓库不提供游戏音频）；
 - muscle-clip 的解码依据 Unity 序列化规范实现（流式斜率递推与 UnityPy 1.9.28 逐位一致）；
 - ani（spine）皮肤暂无交互层（主 bundle 内的命中区未烘焙），查看器中纯观看 + 变体切换；
 - 模型目录属于从游戏客户端提取的资源，不应提交或再分发。

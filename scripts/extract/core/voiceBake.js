@@ -3,13 +3,13 @@
 // 同舰组默认皮肤；cue 名由 character_voice.resource_key 加可选 group_index 后缀；
 // 差分 Ex cue 由 words_extra 档位阈值拼 `_ex<阈值>`（不带 group_index 后缀）。
 
-import { resolveSkinRef } from "../l2d/l2dBake.js";
 import {
   findDefaultSkinId,
   LUA_WORDS_EXTRA_RE,
   LUA_WORDS_RE,
   readCharacterVoice,
   readTableById,
+  resolveSkinRef,
   tierText,
 } from "./lua.js";
 
@@ -29,7 +29,7 @@ function extraTier(value) {
 //   - cues: 键对齐 profile.json 的 key（普通词条 = character_voice.key，差分 Ex =
 //     <key>_ex，追加主界面段 = main_<slot>）；值为 { bank, names }，names 按优先序
 //     给候选 cue 名（变体在前、基础在后），bank 为 "main" | "battle" | "gift"
-export function bakeVoiceFromSources(sources, skinRef, log) {
+export function bakeVoiceFromSources(sources, skinRef) {
   if (!sources.characterVoice || !sources.skinWords)
     throw new Error("缺少 character_voice / ship_skin_words 快照");
   const { skinId, painting, template } = resolveSkinRef(

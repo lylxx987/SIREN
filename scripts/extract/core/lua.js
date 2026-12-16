@@ -142,6 +142,17 @@ export function readTemplateByPainting(text, painting) {
   throw new Error(`ship_skin_template 中没有 painting ${painting}`);
 }
 
+// 解析皮肤引用（id 或 painting 名）→ { skinId, painting, template }。l2d/profile/voice 烘焙共用。
+export function resolveSkinRef(templateText, skinRef) {
+  if (/^\d+$/.test(skinRef)) {
+    const skinId = parseInt(skinRef);
+    const template = readSkinTemplate(templateText, skinId);
+    return { skinId, painting: template.painting, template };
+  }
+  const template = readTemplateByPainting(templateText, skinRef);
+  return { skinId: parseInt(template.id), painting: skinRef, template };
+}
+
 // 按文件序解析全部皮肤模板条目的轻量字段（gen_catalog.js 构建目录用）。
 // painting 可为空串/缺省（普通立绘皮肤无 L2D），由调用方自行过滤。
 export function readAllSkinTemplates(text) {

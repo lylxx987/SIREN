@@ -11,9 +11,9 @@ import {
   findDefaultSkinId,
   readCharacterVoice,
   readTableById,
+  resolveSkinRef,
   tierText,
 } from "../core/lua.js";
-import { resolveSkinRef } from "./l2dBake.js";
 
 // 从 Lua 快照文本烘焙 profile.json 内容对象。skinRef 是皮肤 id 或 painting 名。
 // sources 需含 shipSkinTemplate / characterVoice / skinWords / skinWordsExtra（文本）。

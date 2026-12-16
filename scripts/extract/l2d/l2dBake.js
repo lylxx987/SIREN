@@ -1,11 +1,7 @@
 // ship_l2d 配置烘焙（平台无关）：按皮肤 id 归集 ship_l2d 条目并产出 l2d.json 内容对象。
 // 文本来源由调用方提供（CLI 读 .tmp/lua 快照，移动端运行时拉取），本模块不做文件 I/O。
 
-import {
-  luaBlock,
-  readSkinTemplate,
-  readTemplateByPainting,
-} from "../core/lua.js";
+import { luaBlock, resolveSkinRef } from "../core/lua.js";
 
 const LUA_ENTRY_RE = /^\tpg\.base\.ship_l2d\[(\d+)\] = \{$/gm;
 
@@ -40,17 +36,6 @@ function idleIndex(interaction) {
     .map((s) => [s.subIndex ?? 0, s.clip])
     .sort((a, b) => a[0] - b[0]);
   return Object.fromEntries(entries);
-}
-
-// 解析皮肤引用（id 或 painting 名）→ { skinId, painting, template }。profile 烘焙共用。
-export function resolveSkinRef(templateText, skinRef) {
-  if (/^\d+$/.test(skinRef)) {
-    const skinId = parseInt(skinRef);
-    const template = readSkinTemplate(templateText, skinId);
-    return { skinId, painting: template.painting, template };
-  }
-  const template = readTemplateByPainting(templateText, skinRef);
-  return { skinId: parseInt(template.id), painting: skinRef, template };
 }
 
 // 从 Lua 快照文本烘焙 l2d.json 内容对象。skinRef 是皮肤 id 或 painting 名。

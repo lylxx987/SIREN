@@ -45,7 +45,7 @@ _SIREN_ 全称 _SIREN Is Redressing the Entire Navy_ 。碧蓝航线（Azur Lane
 - 本项目为非官方的粉丝工具，与《碧蓝航线》的开发商及发行方（蛮啾网络、勇仕网络、Yostar 等）无任何关联，未获得其授权或背书。
 - 本仓库仅包含代码与文档，**不包含任何游戏资源**。相关资源需使用者自行从本人合法获取的游戏客户端中提取，提取产物仅供本地学习交流，**不得再分发**。
 - 自游戏客户端提取的资源归原权利方所有，不受本仓库 MIT 许可证约束；MIT 仅覆盖本项目自身的代码与文档。
-- `tools/` 内的第三方工具随仓库分发：`tools/adb/` 来自 Android platform-tools（Apache 2.0，`NOTICE.txt` 随目录保留）；`tools/Il2CppDumper/` 来自 [Perfare/Il2CppDumper](https://github.com/Perfare/Il2CppDumper)（MIT），各自归其原作者所有，遵循其自身许可证。
+- `tools/` 内的第三方工具随仓库分发：`tools/adb/` 来自 Android platform-tools（Apache 2.0，`NOTICE.txt` 随目录保留）；`tools/Il2CppDumper/` 来自 [Perfare/Il2CppDumper](https://github.com/Perfare/Il2CppDumper)（MIT）；`tools/vgmstream/` 来自 [vgmstream](https://github.com/vgmstream/vgmstream)（许可与归属见目录内 `COPYING`），各自归其原作者所有，遵循其自身许可证。
 - 提取游戏资源可能违反游戏用户协议，由此产生的风险由使用者自行承担。
 - 如权利方认为本项目侵犯其合法权益，请通过 Issue 联系，核实后会及时移除相关内容。
 
@@ -59,6 +59,7 @@ _SIREN_ 全称 _SIREN Is Redressing the Entire Navy_ 。碧蓝航线（Azur Lane
 | 动画转换   | Unity AnimationClip → motion3.json | 关键帧曲线换算 Cubism 贝塞尔段                                         |
 | 逆向参考   | Il2CppDumper                       | dump 游戏 C# 程序集（逆向期语义参考，使用流程不需要）                  |
 | 资源采集   | adb                                | 从模拟器/设备拉取游戏资源                                              |
+| 语音解码   | vgmstream-cli                      | 解码 CRI ACB 语音为 WAV（可选，语音下载用）                            |
 
 ## 查看器实现
 
@@ -76,24 +77,26 @@ _SIREN_ 全称 _SIREN Is Redressing the Entire Navy_ 。碧蓝航线（Azur Lane
 - 双形态皮肤（L2D 与 ani 并存，或 ani↔ani 两段动态皮肤）提供形态开关：切换动画由独立的 changeskin 转场覆盖层播放（事件驱动换挂与换入时机），拉取链对配对条目整组拉取；实现细节与已知限制见 [unpack.md](docs/unpack.md) 3.5 节。
 - 未烘焙 `l2d.json` 的皮肤仍可加载，但会跳过参数机层，退回基础交互路径。
 - 未烘焙 `profile.json` 的皮肤状态触发面板回退为动作组清单，不影响加载与交互。
+- 语音播放按 `<id>.voice.json` 的词条候选解析本机 `voice/<bank>/<cue>.wav`（缺候选依次回落），播放振幅驱动口参数覆写（`mouth.json` / 参数名兜底），音量与静音持久化；语音资产需在界面点击下载或运行 `scripts/pull_voice.js` 由 vgmstream 从设备 CRI ACB 解码到模型目录（音频不入库）。
 
 ## 项目结构
 
 ```
-scripts/              # 提取脚本：update.js（目录一键更新）、pull_bundles.js（资源拉取）、pull_lua.js（Lua 快照拉取）、clear.js（缓存清理）、extract.js + extract/（解包重组并烘焙交互配置、词条清单与 fades.json）、gen_catalog.js（皮肤目录生成）；adb/（adb Connect 连接层：命令执行、设备发现、多端口同设备去重）；pull_cs.js / disasm.js 为逆向期 C# 语义核对（使用流程不需要）
+scripts/              # 提取脚本：update.js（目录一键更新）、pull_bundles.js（资源拉取）、pull_lua.js（Lua 快照拉取）、pull_voice.js / bake_voice.js（语音解码与清单回填）、clear.js（缓存清理）、extract.js + extract/（解包重组并烘焙交互配置、词条清单、语音/口型元数据与 fades.json）、gen_catalog.js（皮肤目录生成）；adb/（adb Connect 连接层：命令执行、设备发现、多端口同设备去重）、voicePlan.js（语音候选/落盘规划共享件）；pull_cs.js / disasm.js 为逆向期 C# 语义核对（使用流程不需要）
 tools/adb/            # Android 平台工具（Apache 2.0，NOTICE 随目录分发）
 tools/Il2CppDumper/   # 游戏 C# 程序集 dump 工具（MIT，逆向期参考，仅保留 x64 主程序与 config.json）
+tools/vgmstream/      # CRI ACB 解码器 vgmstream-cli（许可与归属见 COPYING/README；仅语音下载使用）
 models/               # 导出的标准 Cubism 模型（moc3 v4/v5），按 <角色>/<皮肤id> 两级目录组织（不入库）；changeskin/ 顶级目录例外，存放双形态换装转场覆盖层（跨皮肤共享，不入侧栏）
 src/                  # Vue 前端（图鉴 + 舞台 + 交互层）
 ├── catalog.js        # 皮肤清单与目录（MODELS/CATALOG，唯一带 Vue 依赖的模块）
 ├── components/       # UI：stage/（Stage 双类型通用舞台壳 + ctx 装配 + 生命周期）、hud/（HUD 面板：壳 + 工具排 + 折叠组壳 + 6 面板组 + 共享样式）、sidebar/（SkinTab/StateTab 侧栏 + 筛选状态）
-├── stage/            # 皮肤类型无关的舞台共享层（普通模块 + ctx 对象，不依赖 vue）：mount（挂载总入口，按 url 分流两条皮肤链）、reveal（揭幕时序）、gestures（指针手势）、camera（取景）、clickEffect（触点涟漪）
-├── l2d/              # L2D 皮肤链：mount/（挂载链 + 诊断）、motion/（动作库补丁、播放 API、曲线差分）、hud/（每帧读数、参数注入）、fx/（氛围层、调色板、誓约戒指）、dragmachine/（拖拽参数机）、interaction/（交互状态机）
+├── stage/            # 皮肤类型无关的舞台共享层（普通模块 + ctx 对象，不依赖 vue）：mount（挂载总入口，按 url 分流两条皮肤链）、reveal（揭幕时序）、gestures（指针手势）、camera（取景）、clickEffect（触点涟漪）、voice（语音清单解析、WAV PCM 振幅、音量与播放）
+├── l2d/              # L2D 皮肤链：mount/（挂载链 + 诊断）、motion/（动作库补丁、播放 API、曲线差分）、hud/（每帧读数、参数注入）、fx/（氛围层、调色板、誓约戒指、语音口型 lipsync）、dragmachine/（拖拽参数机）、interaction/（交互状态机）
 ├── spine/            # spine 皮肤链：mount/（挂载链 + 取景几何 + 停格诊断）、interaction（触区交互状态机）、expressions（表情覆盖层）、changeskin（双形态换装转场覆盖层）
 └── platform/         # 资源寻址（皮肤目录、changeskin 覆盖层 URL）
 ```
 
-`.tmp/` 为管线工作目录（gitignore），由脚本按需自动创建：`pull_bundles.js` 建 `.tmp/bundles/`，游戏 Lua 参考快照由 `pull_lua.js` 拉到 `.tmp/lua/`（见下）。
+`.tmp/` 为管线工作目录（gitignore），由脚本按需自动创建：`pull_bundles.js` 建 `.tmp/bundles/`，游戏 Lua 参考快照由 `pull_lua.js` 拉到 `.tmp/lua/`，语音 bank/WAV 缓存位于 `.tmp/voice/`（见下）。
 
 ## 使用
 
@@ -129,7 +132,11 @@ node scripts/pull_lua.js
 # 4. 解包重组为标准 Cubism 模型（v4/v5），并自动烘焙 ship_l2d 交互配置
 node scripts/extract.js <skin_id>
 
-# 5. 启动查看
+# 5. （可选）从设备拉取并解码语音资产到模型目录（需要 vgmstream-cli；
+#    图形界面打开缺语音皮肤时会自动提示下载，也可单独重烘焙清单）
+node scripts/pull_voice.js <skin_id>
+
+# 6. 启动查看
 npm run dev       # dev server 实时扫描 models/ 生成皮肤清单，新增皮肤刷新页面即生效
 ```
 

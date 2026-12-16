@@ -1,5 +1,6 @@
 // dev server 的皮肤目录 API：/api/* 仅存在于本机 dev server（vite 默认绑 127.0.0.1）。
-// 执行参数只接受 public/catalog.json 白名单内的 painting 名，杜绝任意参数注入 adb/extract 命令行。
+// 执行参数只接受 public/catalog.json 白名单内的 painting 名（含双形态 altPaintings），
+// 杜绝任意参数注入 adb/extract/pull_voice 命令行。
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -102,6 +103,26 @@ function bakedModelOf(painting) {
   if (!model) return null;
   const dir = resolve(MODELS_DIR, ...model.url.split("/").slice(2, -1));
   return { model, dir };
+}
+
+/**
+ * 取消请求裁决：仅语音任务可取消；带 expectedStartedAt 时只在服务端当前任务仍是
+ * 该次请求启动的任务时才取消，迟到响应不会误杀之后启动的新任务。
+ */
+export function resolveCancelRequest(current, expectedStartedAt = null) {
+  if (!current || current.status !== "running")
+    return {
+      status: 200,
+      body: { ok: false, status: current?.status ?? "idle" },
+    };
+  if (current.kind !== "voice")
+    return { status: 409, body: { error: "当前任务不是语音下载任务" } };
+  if (expectedStartedAt != null && current.startedAt !== expectedStartedAt)
+    return {
+      status: 200,
+      body: { ok: false, reason: "stale", status: current.status },
+    };
+  return { status: 200, body: { ok: true, job: current } };
 }
 
 // 端口扫描节流：无在线设备时最快 30s 扫一轮（connect 挂死端口单次最长 ADB_TIMEOUT，不节流会拖死每次查询）；
@@ -490,7 +511,10 @@ export function catalogApi() {
           let needPull = true;
           if (painting) {
             if (query.get("mode") === "voice") {
-              const found = bakedModelOf(painting);
+              if (!catalog) catalog = readCatalog();
+              const found = resolveCatalogEntry(catalog, painting)
+                ? bakedModelOf(painting)
+                : null;
               needPull = found
                 ? voiceNeedsDevice(found.dir, found.model.id)
                 : true;
@@ -514,6 +538,9 @@ export function catalogApi() {
           const painting = query.get("painting");
           if (typeof painting !== "string" || !PAINTING_RE.test(painting))
             return json(res, 400, { error: `非法皮肤名: ${painting}` });
+          if (!catalog) catalog = readCatalog();
+          if (!resolveCatalogEntry(catalog, painting))
+            return json(res, 400, { error: `皮肤不在目录中: ${painting}` });
           const found = bakedModelOf(painting);
           if (!found)
             return json(res, 404, { error: `模型尚未烘焙: ${painting}` });
@@ -523,12 +550,25 @@ export function catalogApi() {
           return json(res, 200, job ?? { status: "idle" });
         }
         if (route === "/job/cancel" && req.method === "POST") {
-          if (!job || job.status !== "running")
-            return json(res, 200, { ok: false, status: job?.status ?? "idle" });
-          if (job.kind !== "voice")
-            return json(res, 409, { error: "当前任务不是语音下载任务" });
-          cancelJob?.();
-          return json(res, 200, { ok: true, job });
+          let body = "";
+          req.on("data", (chunk) => {
+            body += chunk;
+          });
+          return req.on("end", () => {
+            let expectedStartedAt = null;
+            if (body.trim()) {
+              try {
+                const data = JSON.parse(body);
+                if (Number.isFinite(data?.startedAt))
+                  expectedStartedAt = data.startedAt;
+              } catch {
+                return json(res, 400, { error: "请求体不是合法 JSON" });
+              }
+            }
+            const result = resolveCancelRequest(job, expectedStartedAt);
+            if (result.body.ok) cancelJob?.();
+            return json(res, result.status, result.body);
+          });
         }
         if (route === "/extract" && req.method === "POST") {
           let body = "";
@@ -611,6 +651,9 @@ export function catalogApi() {
                 return json(res, 400, { error: `设备不在线: ${serial}` });
               }
             }
+            if (!catalog) catalog = readCatalog();
+            if (!resolveCatalogEntry(catalog, painting))
+              return json(res, 400, { error: `皮肤不在目录中: ${painting}` });
             const found = bakedModelOf(painting);
             if (!found)
               return json(res, 404, { error: `模型尚未烘焙: ${painting}` });

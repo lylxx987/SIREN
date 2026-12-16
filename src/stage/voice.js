@@ -88,6 +88,46 @@ let current = null;
 let currentUrl = null;
 let session = 0;
 let wavState = { url: null, status: "idle", pcm: null };
+let playbackClock = { media: null, wall: 0 };
+
+const clockNow = () =>
+  typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+
+function resetPlaybackClock() {
+  playbackClock = { media: null, wall: 0 };
+}
+
+/**
+ * 播放位置（秒）：currentTime 更新间隔可能粗于渲染帧，值未变时用墙钟外推，
+ * 上限 0.25s 防止暂停/缓冲时跑飞；currentTime 变化即重新对齐。
+ */
+function playbackSeconds() {
+  if (!current) return 0;
+  const media = Number(current.currentTime) || 0;
+  const wall = clockNow();
+  if (playbackClock.media === null || media !== playbackClock.media) {
+    playbackClock = { media, wall };
+    return media;
+  }
+  const elapsed = Math.min(
+    0.25,
+    Math.max(0, (wall - playbackClock.wall) / 1000),
+  );
+  let t = media + elapsed;
+  const pcm = wavState.status === "ready" ? wavState.pcm : null;
+  if (pcm?.samples?.length && pcm.sampleRate) {
+    t = Math.min(t, pcm.samples.length / pcm.sampleRate);
+  } else if (
+    Number.isFinite(current.duration) &&
+    current.duration > 0 &&
+    t > current.duration
+  ) {
+    t = current.duration;
+  }
+  return t;
+}
 
 /** 解析 RIFF WAVE PCM（8/16/24/32-bit 整数或 32-bit float）为单声道 Float32 采样 */
 export function parseWavPcm(input) {
@@ -152,13 +192,18 @@ export function parseWavPcm(input) {
 }
 
 /** 取播放时间点附近 windowSize 采样的 RMS（0..1），对齐 Cubism 口型输入的短窗采样口径 */
-export function wavRmsAt(wav, seconds, windowSize = 256) {
+const RMS_WINDOW_SECONDS = 0.025;
+export function wavRmsAt(wav, seconds, windowSize = 0) {
   const samples = wav?.samples;
   if (!samples?.length) return 0;
   const center = Math.round((Number(seconds) || 0) * (wav.sampleRate || 44100));
-  const half = Math.floor(windowSize / 2);
+  const win =
+    windowSize > 0
+      ? Math.floor(windowSize)
+      : Math.max(1, Math.round((wav.sampleRate || 44100) * RMS_WINDOW_SECONDS));
+  const half = Math.floor(win / 2);
   const start = Math.max(0, Math.min(samples.length - 1, center - half));
-  const end = Math.min(samples.length, start + windowSize);
+  const end = Math.min(samples.length, start + win);
   let sum = 0;
   for (let i = start; i < end; i++) sum += samples[i] * samples[i];
   const n = end - start;
@@ -200,13 +245,13 @@ function ensureWavLoaded(url) {
 
 /**
  * 当前语音的口型振幅 0..1；无语音播放时返回 null。
- * PCM 就绪按播放进度取 256 采样 RMS；解析不可用/未就绪时用合成包络兜底，保证有说话口型。
+ * PCM 就绪按播放进度取约 25ms 窗口（按采样率缩放）的 RMS；解析不可用/未就绪时用合成包络兜底，保证有说话口型。
  */
 export function voiceAmplitude() {
   if (!current) return null;
   if (current.ended || current.paused) return null;
   if (currentUrl && wavState.url !== currentUrl) ensureWavLoaded(currentUrl);
-  const t = Number(current.currentTime) || 0;
+  const t = playbackSeconds();
   if (wavState.status === "ready") return wavRmsAt(wavState.pcm, t);
   return syntheticAmplitude(t);
 }
@@ -296,6 +341,7 @@ export function stopVoice() {
   session++;
   wavState = { url: null, status: "idle", pcm: null };
   currentUrl = null;
+  resetPlaybackClock();
   if (!current) return;
   current.pause();
   current.removeAttribute("src");
@@ -322,6 +368,7 @@ export function playVoice(urls) {
     current = audio;
     currentUrl = url;
     wavState = { url: null, status: "idle", pcm: null };
+    resetPlaybackClock();
     let settled = false;
     const fail = () => {
       if (settled || ticket !== session || current !== audio) return;
@@ -329,6 +376,7 @@ export function playVoice(urls) {
       current = null;
       currentUrl = null;
       wavState = { url: null, status: "idle", pcm: null };
+      resetPlaybackClock();
       tryNext();
     };
     audio.addEventListener("error", fail, { once: true });

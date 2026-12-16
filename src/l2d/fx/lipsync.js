@@ -48,6 +48,16 @@ function resolveIds(core, meta) {
   return detectMouthParams(parameterIds(core));
 }
 
+// 张嘴快、闭嘴慢的非对称时间常数（秒）：原始振幅逐帧抖动经包络平滑后才有连续过渡
+const DEFAULT_ATTACK_TAU = 0.04;
+const DEFAULT_RELEASE_TAU = 0.12;
+// mouth.json 的 smoothing 是 prefab 档位（0 表示关闭）：按每档 100ms 折算附加时间常数，
+// 叠加在默认包络之上（attack 取半），任意非 0 档位都能放宽张嘴/闭嘴过渡
+const META_SMOOTHING_TAU_SCALE = 0.1;
+const RELEASE_EPSILON = 0.004;
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
 /**
  * @param core CubismModel 包装层
  * @param meta <id>.mouth.json；缺失时按参数名识别
@@ -62,6 +72,10 @@ export function createLipSync(core, meta = null, opts = {}) {
   const smoothRaw = Number(meta?.smoothing);
   const smoothing =
     Number.isFinite(smoothRaw) && smoothRaw > 0 ? smoothRaw : 0;
+  // 元数据 smoothing 非 0 时在默认包络上放宽时间常数，为 0 仍保留默认攻击/释放平滑
+  const metaTau = smoothing > 0 ? smoothing * META_SMOOTHING_TAU_SCALE : 0;
+  const attackTau = DEFAULT_ATTACK_TAU + metaTau * 0.5;
+  const releaseTau = DEFAULT_RELEASE_TAU + metaTau;
   const blendModeRaw = Number(meta?.blendMode);
   const blendMode =
     Number.isInteger(blendModeRaw) && blendModeRaw >= 0 && blendModeRaw <= 2
@@ -109,6 +123,23 @@ export function createLipSync(core, meta = null, opts = {}) {
     }
   }
 
+  function approach(target, dt) {
+    const tau = target > smooth ? attackTau : releaseTau;
+    smooth += (target - smooth) * (1 - Math.exp(-dt / tau));
+    return smooth;
+  }
+
+  function rest() {
+    if (blendMode === 0) {
+      for (const binding of bindings) {
+        core.setParameterValueByIndex(binding.index, binding.default, 1);
+      }
+    }
+    speaking = false;
+    smooth = 0;
+    lastT = null;
+  }
+
   function apply() {
     const amp = readAmplitude();
     const t = now();
@@ -116,27 +147,33 @@ export function createLipSync(core, meta = null, opts = {}) {
       lastT === null ? 1 / 60 : Math.min(0.1, Math.max(0, (t - lastT) / 1000));
     lastT = t;
     if (amp == null) {
-      if (speaking) {
-        // 语音结束回落默认值一帧，之后动作曲线重新接管口参数
-        for (const binding of bindings) {
-          core.setParameterValueByIndex(binding.index, binding.default, 1);
-        }
-        speaking = false;
-        smooth = 0;
-        lastT = null;
+      if (!speaking) return;
+      // 语音结束不硬回默认：按释放时间常数闭口，贴近默认值后再交还动作曲线
+      const value = approach(0, dt);
+      if (value <= RELEASE_EPSILON) {
+        rest();
+        return;
       }
+      for (const binding of bindings) write(binding, clamp01(value));
       return;
     }
     speaking = true;
-    const target = Math.min(1, Math.max(0, Number(amp) * gain || 0));
-    if (smoothing > 0) {
-      const tau = Math.max(1e-4, smoothing * 0.1);
-      smooth += (target - smooth) * (1 - Math.exp(-dt / tau));
-    } else {
-      smooth = target;
-    }
-    for (const binding of bindings) write(binding, smooth);
+    const raw = Number(amp);
+    const ampValue = Number.isFinite(raw) && raw > 0 ? raw : 0;
+    // 软饱和替代 gain 线性钳位：避免大量帧贴在 1 上变成硬切满张口
+    const target = ampValue > 0 ? 1 - Math.exp(-ampValue * gain) : 0;
+    const value = approach(target, dt);
+    for (const binding of bindings) write(binding, clamp01(value));
   }
 
-  return { apply, ids, bindings, gain, smoothing, blendMode };
+  return {
+    apply,
+    ids,
+    bindings,
+    gain,
+    smoothing,
+    blendMode,
+    attackTau,
+    releaseTau,
+  };
 }

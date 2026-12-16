@@ -72,12 +72,7 @@ export function backfillVoiceModels({
   const stats = { total: targets.length, written: 0, unchanged: 0, failed: 0 };
   for (const model of targets) {
     try {
-      const product = bakeVoiceFromSources(lua, model.id, {
-        info() {},
-        warn(msg) {
-          log.warn(`[${model.id}] ${msg}`);
-        },
-      });
+      const product = bakeVoiceFromSources(lua, model.id);
       const next = JSON.stringify(product, null, 2);
       const file = join(model.dir, `${model.id}.voice.json`);
       const prev = existsSync(file) ? readFileSync(file, "utf8") : null;

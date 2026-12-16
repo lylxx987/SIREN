@@ -48,12 +48,18 @@ import {
 } from "./adb/connect.js";
 import { backfillVoiceModels } from "./bake_voice.js";
 import { scanModels } from "./dev/models.js";
+import {
+  dragCueNames,
+  neededCueNames,
+  planVoiceCopies,
+  VOICE_CACHE_DIR,
+  VOICE_COMPLETE_MARKER,
+  voiceEntryComplete,
+} from "./voicePlan.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MODELS_DIR = resolve(ROOT, "models");
 const REMOTE_CUE_DIR = "files/AssetBundles/cue";
-/** 语音资产落盘完成标记（位于模型 voice/ 下）：dev server 打开皮肤时据此判断已下载过 */
-export const VOICE_COMPLETE_MARKER = ".complete";
 
 function die(msg) {
   console.error(`错误: ${msg}`);
@@ -70,7 +76,7 @@ function parseArgs(argv) {
     package: null,
     force: false,
     progress: false,
-    cache: resolve(ROOT, ".tmp", "voice"),
+    cache: VOICE_CACHE_DIR,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -105,55 +111,6 @@ function parseArgs(argv) {
     }
   }
   return args;
-}
-
-/** spine meta 拖拽条目里的 action_cv/finish_cv -> 按游戏 PlayCv 规则展开候选 cue 名。 */
-export function dragCueNames(meta, groupIndex = 0) {
-  const raws = [];
-  for (const entry of meta?.dragData?.config ?? []) {
-    for (const field of [entry.actionCv, entry.finishCv]) {
-      if (typeof field === "string" && field) raws.push(field);
-      else if (Array.isArray(field))
-        for (const v of field) if (typeof v === "string" && v) raws.push(v);
-    }
-  }
-  const names = [];
-  for (const raw of raws) {
-    if (groupIndex > 0) names.push(`${raw}_${groupIndex}`);
-    names.push(raw);
-  }
-  return [...new Set(names)];
-}
-
-/** 单模型需要的 bank -> cue 候选名集合（普通条目按 manifest.cues + 拖拽 CV 补 main）。 */
-export function neededCueNames(manifest, dragNames = []) {
-  const out = {};
-  const add = (bankName, names) => {
-    if (!bankName) return;
-    const set = (out[bankName] ??= new Set());
-    for (const name of names ?? []) if (name) set.add(name);
-  };
-  const banks = manifest?.banks ?? {};
-  for (const cue of Object.values(manifest?.cues ?? {})) {
-    add(banks[cue?.bank], cue?.names);
-  }
-  if (dragNames.length) add(banks.main, dragNames);
-  return Object.fromEntries(
-    Object.entries(out).map(([bank, set]) => [bank, [...set].sort()]),
-  );
-}
-
-/** 该模型实际可复制的语音相对路径列表（voice/<bank>/<cue>.wav），按磁盘上已解码的 cue 过滤。 */
-export function planVoiceCopies(manifest, dragNames, hasCue) {
-  const paths = [];
-  for (const [bankName, names] of Object.entries(
-    neededCueNames(manifest, dragNames),
-  )) {
-    for (const name of names) {
-      if (hasCue(bankName, name)) paths.push(`voice/${bankName}/${name}.wav`);
-    }
-  }
-  return [...new Set(paths)].sort();
 }
 
 /** vgmstream-cli 解码参数：忽略循环、全部 subsong、输出文件名用内部 stream name（即 ACB cue 名）。 */
@@ -474,6 +431,8 @@ function runVoice(args) {
   for (const entry of entries) {
     const hasCue = (bank, name) => decodedCues.get(bank)?.has(name) ?? false;
     const rels = planVoiceCopies(entry.manifest, entry.dragNames, hasCue);
+    entry.written = [];
+    entry.copyFailed = false;
     for (const rel of rels) {
       const src = join(wavRoot, rel.slice("voice/".length));
       const dest = join(entry.dir, rel);
@@ -483,25 +442,40 @@ function runVoice(args) {
           statSync(dest).size === statSync(src).size
         ) {
           stats.filesUnchanged++;
+          entry.written.push(rel);
           continue;
         }
         linkOrCopy(src, dest);
         stats.filesCopied++;
+        entry.written.push(rel);
       } catch (err) {
+        entry.copyFailed = true;
         console.warn(`警告: 写入 ${dest} 失败: ${err.message}`);
       }
     }
   }
 
-  if (stats.banksFailed === 0) {
-    for (const entry of entries) {
-      try {
-        const voiceDir = join(entry.dir, "voice");
-        mkdirSync(voiceDir, { recursive: true });
-        writeFileSync(join(voiceDir, VOICE_COMPLETE_MARKER), new Date().toISOString());
-      } catch (err) {
-        console.warn(`警告: 写入 ${entry.model.id} 语音完成标记失败: ${err.message}`);
+  for (const entry of entries) {
+    const markerPath = join(entry.dir, "voice", VOICE_COMPLETE_MARKER);
+    const complete =
+      !entry.copyFailed &&
+      voiceEntryComplete(entry.manifest, entry.dragNames, entry.written);
+    try {
+      if (complete) {
+        mkdirSync(join(entry.dir, "voice"), { recursive: true });
+        writeFileSync(
+          markerPath,
+          JSON.stringify(
+            { completedAt: new Date().toISOString(), files: entry.written },
+            null,
+            2,
+          ),
+        );
+      } else if (existsSync(markerPath)) {
+        rmSync(markerPath, { force: true });
       }
+    } catch (err) {
+      console.warn(`警告: 写入 ${entry.model.id} 语音完成标记失败: ${err.message}`);
     }
   }
   report(100, "语音资源完成");
