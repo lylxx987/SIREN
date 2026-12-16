@@ -61,6 +61,12 @@ export function voiceUrls(modelUrl, manifest, key) {
   return toUrls(modelUrl, bankName, cue.names ?? []);
 }
 
+/** 由动作/动画组名解析候选地址（点击反应等按动作名播报的共用入口；动作无对应词条时返回空数组） */
+export function voiceActionUrls(modelUrl, manifest, action) {
+  const key = voiceKeyForAction(action);
+  return key ? voiceUrls(modelUrl, manifest, key) : [];
+}
+
 /**
  * spine 拖拽 CV（ship_drag_datas 的 action_cv/finish_cv）解析候选地址：
  * 游戏 SpinePainting.PlayCv 固定走主 bank，cue 为 <raw>_<group_index>（缺变体回落基础名），
@@ -79,7 +85,131 @@ export function voiceDragUrls(modelUrl, manifest, rawCue) {
 }
 
 let current = null;
+let currentUrl = null;
 let session = 0;
+let wavState = { url: null, status: "idle", pcm: null };
+
+/** 解析 RIFF WAVE PCM（8/16/24/32-bit 整数或 32-bit float）为单声道 Float32 采样 */
+export function parseWavPcm(input) {
+  const u8 = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (u8.byteLength < 12) return null;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const tag = (o) =>
+    String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+  if (tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
+  let format = null;
+  let dataOff = -1;
+  let dataLen = 0;
+  for (let pos = 12; pos + 8 <= u8.byteLength; ) {
+    const id = tag(pos);
+    const size = dv.getUint32(pos + 4, true);
+    if (id === "fmt " && size >= 16 && pos + 24 <= u8.byteLength) {
+      let fmt = dv.getUint16(pos + 8, true);
+      const channels = dv.getUint16(pos + 10, true);
+      const sampleRate = dv.getUint32(pos + 12, true);
+      const blockAlign = dv.getUint16(pos + 20, true);
+      const bits = dv.getUint16(pos + 22, true);
+      // WAVE_FORMAT_EXTENSIBLE：真实格式在 SubFormat GUID 前 2 字节
+      if (fmt === 0xfffe && size >= 40 && pos + 34 <= u8.byteLength) {
+        fmt = dv.getUint16(pos + 32, true);
+      }
+      format = { fmt, channels, sampleRate, blockAlign, bits };
+    } else if (id === "data") {
+      dataOff = pos + 8;
+      dataLen = Math.min(size, u8.byteLength - dataOff);
+      break;
+    }
+    pos += 8 + size + (size & 1);
+  }
+  if (!format || dataOff < 0) return null;
+  const { fmt, channels, sampleRate, bits } = format;
+  const bytesPerSample = Math.floor(bits / 8);
+  if (!channels || !sampleRate || !bytesPerSample) return null;
+  if (!((fmt === 1 && [8, 16, 24, 32].includes(bits)) || (fmt === 3 && bits === 32)))
+    return null;
+  const blockAlign = format.blockAlign || bytesPerSample * channels;
+  if (!blockAlign) return null;
+  const frames = Math.floor(dataLen / blockAlign);
+  const samples = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    const base = dataOff + f * blockAlign;
+    let sum = 0;
+    for (let c = 0; c < channels; c++) {
+      const o = base + c * bytesPerSample;
+      let v;
+      if (fmt === 3) v = dv.getFloat32(o, true);
+      else if (bits === 8) v = (u8[o] - 128) / 128;
+      else if (bits === 16) v = dv.getInt16(o, true) / 32768;
+      else if (bits === 24) {
+        const s = u8[o] | (u8[o + 1] << 8) | (u8[o + 2] << 16);
+        v = (s & 0x800000 ? s - 0x1000000 : s) / 8388608;
+      } else v = dv.getInt32(o, true) / 2147483648;
+      sum += v;
+    }
+    samples[f] = sum / channels;
+  }
+  return { sampleRate, channels, samples };
+}
+
+/** 取播放时间点附近 windowSize 采样的 RMS（0..1），对齐 Cubism 口型输入的短窗采样口径 */
+export function wavRmsAt(wav, seconds, windowSize = 256) {
+  const samples = wav?.samples;
+  if (!samples?.length) return 0;
+  const center = Math.round((Number(seconds) || 0) * (wav.sampleRate || 44100));
+  const half = Math.floor(windowSize / 2);
+  const start = Math.max(0, Math.min(samples.length - 1, center - half));
+  const end = Math.min(samples.length, start + windowSize);
+  let sum = 0;
+  for (let i = start; i < end; i++) sum += samples[i] * samples[i];
+  const n = end - start;
+  return n > 0 ? Math.min(1, Math.sqrt(sum / n)) : 0;
+}
+
+function syntheticAmplitude(t) {
+  return 0.12 + 0.14 * Math.abs(Math.sin(t * 13 + Math.sin(t * 3.7) * 0.8));
+}
+
+function ensureWavLoaded(url) {
+  if (wavState.url === url && wavState.status !== "idle") return;
+  wavState = { url, status: "idle", pcm: null };
+  if (typeof fetch !== "function") {
+    wavState.status = "failed";
+    return;
+  }
+  wavState.status = "loading";
+  const ticket = session;
+  fetch(url)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.arrayBuffer();
+    })
+    .then((buf) => {
+      if (ticket !== session || wavState.url !== url) return;
+      const pcm = parseWavPcm(buf);
+      if (!pcm) {
+        wavState.status = "failed";
+        return;
+      }
+      wavState.pcm = pcm;
+      wavState.status = "ready";
+    })
+    .catch(() => {
+      if (ticket === session && wavState.url === url) wavState.status = "failed";
+    });
+}
+
+/**
+ * 当前语音的口型振幅 0..1；无语音播放时返回 null。
+ * PCM 就绪按播放进度取 256 采样 RMS；解析不可用/未就绪时用合成包络兜底，保证有说话口型。
+ */
+export function voiceAmplitude() {
+  if (!current) return null;
+  if (current.ended || current.paused) return null;
+  if (currentUrl && wavState.url !== currentUrl) ensureWavLoaded(currentUrl);
+  const t = Number(current.currentTime) || 0;
+  if (wavState.status === "ready") return wavRmsAt(wavState.pcm, t);
+  return syntheticAmplitude(t);
+}
 
 /** 语音音量与静音：模块级状态，播放层与音量条 UI 共用；localStorage 持久化（默认 80%） */
 export const DEFAULT_VOICE_VOLUME = 0.8;
@@ -164,6 +294,8 @@ export function setVoiceMuted(value, persist = true) {
 /** 停止当前语音并作废在途候选链 */
 export function stopVoice() {
   session++;
+  wavState = { url: null, status: "idle", pcm: null };
+  currentUrl = null;
   if (!current) return;
   current.pause();
   current.removeAttribute("src");
@@ -181,16 +313,22 @@ export function playVoice(urls) {
     const url = urls[i++];
     if (!url) {
       current = null;
+      currentUrl = null;
+      wavState = { url: null, status: "idle", pcm: null };
       return;
     }
     const audio = new Audio(url);
     audio.volume = voiceGain();
     current = audio;
+    currentUrl = url;
+    wavState = { url: null, status: "idle", pcm: null };
     let settled = false;
     const fail = () => {
       if (settled || ticket !== session || current !== audio) return;
       settled = true;
       current = null;
+      currentUrl = null;
+      wavState = { url: null, status: "idle", pcm: null };
       tryNext();
     };
     audio.addEventListener("error", fail, { once: true });

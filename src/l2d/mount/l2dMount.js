@@ -4,6 +4,7 @@ import { fetchJson, metaSibling } from "../../platform/assets.js";
 import { installColorPatch } from "../fx/colorPatches";
 import { installPalette } from "../fx/palette";
 import { loadAmbient } from "../fx/ambient";
+import { createLipSync } from "../fx/lipsync";
 import { DragOrchestrator, loadL2dConfig } from "../dragmachine";
 import { InteractionRuntime, loadInteraction, meshHitTest } from "../interaction";
 import { snapshotAfterMotion } from "../motion/diff";
@@ -116,15 +117,20 @@ export async function mountL2dModel(ctx, url) {
   // 面板回退动作组清单
   // 语音清单（<id>.voice.json，cue 候选表）：点击词条播放同目录 voice/<bank>/<cue>.wav；
   // 缺失时词条仍播动作、不出声
-  const [profile, voice] = await Promise.all([
+  // 口型元数据（<id>.mouth.json，CubismMouthController/CubismCriSrcMouthInput 烘焙产物）；
+  // 缺失时运行时按参数名识别口型参数并用默认 Gain=4/Smoothing=0
+  const [profile, voice, mouth] = await Promise.all([
     fetchJson(metaSibling(url, "profile.json")),
     fetchJson(metaSibling(url, "voice.json")),
+    fetchJson(metaSibling(url, "mouth.json")),
   ]);
   if (stale()) {
     model.destroy();
     return;
   }
   ctx.profile = profile?.entries ?? null;
+  // 点击人物交互点（摸头/触摸/特殊触摸）的语音：由 actions.handleHitAreas 按命中动作组名解析
+  ctx.voice = voice ? { url, manifest: voice } : null;
   // 誓约戒指覆盖层：afterMotionUpdate 逐帧写开关值（见 l2d/fx/ring.js）
   ctx.oathRing?.attach(model);
   // 动作边界预热：节点跟随每支动作实际驱动的状态/摆位参数（表外回零边补账）
@@ -248,6 +254,12 @@ export async function mountL2dModel(ctx, url) {
       ctx.actions.playLuaAction(wantIdle);
     }
   }
+  // 语音口型层登记在最后（同事件按注册序）：动作与拖拽机器落笔之后按语音振幅覆写口参数
+  const lipSync = createLipSync(model.internalModel.coreModel, mouth);
+  if (!lipSync.bindings.length) {
+    console.warn("[l2d] 口型层未匹配到口型参数，语音不驱动口型");
+  }
+  model.internalModel.on("afterMotionUpdate", lipSync.apply);
   ctx.camera.fitModel();
   // drawable 顶点在模型首次 update 时才由核心算出，上面的适配只能拿到陈旧值；两帧后（顶点就绪、idle 已应用）按真实场景重新适配一次
   // 入口 idle 为硬切起播（fadeIn=0 满权重），首帧即泊车位，揭幕不等渐入沉降

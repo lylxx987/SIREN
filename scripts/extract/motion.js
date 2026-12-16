@@ -166,7 +166,7 @@ export function convertClip(
 
   // 绑定 index -> (id, target)；同时统计静默丢失来源，收尾统一告警
   const curveMeta = new Map();
-  const lateNames = new Set(); // 根对象迁移曲线（游戏侧 LateUpdate 覆写语义），排序须落在同目标组末位
+  const migratedIndices = new Set(); // 根对象迁移曲线（游戏侧 LateUpdate 覆写语义），排序须落在同目标组末位
   let unresolved = 0;
   const unresolvedHashes = [];
   const unknownAttr = new Map();
@@ -182,7 +182,7 @@ export function convertClip(
         // 其余根对象绑定按迁移表翻成参数曲线（如 MouthOpening -> 口参数）
         const [name, target] = rootTargets.get(b.attribute);
         curveMeta.set(i, [name, target]);
-        lateNames.add(name);
+        migratedIndices.add(i);
       } else {
         unresolved += 1;
         unresolvedHashes.push(b.path);
@@ -211,7 +211,7 @@ export function convertClip(
   }
   const clipDur = Math.max(keyMaxT, stopTime);
 
-  const curves = [];
+  const items = [];
   const metaIndices = [...curveMeta.keys()].sort((a, b) => a - b);
   for (const i of metaIndices) {
     const [name, target] = curveMeta.get(i);
@@ -240,7 +240,12 @@ export function convertClip(
         segs.push(1, c1t, c1v, c2t, c2v, t1, v1);
       }
     }
-    curves.push({ Id: name, Target: target, Segments: segs });
+    items.push({
+      curve: { Id: name, Target: target, Segments: segs },
+      migrated: migratedIndices.has(i),
+      // 多数动作的根 MouthOpening 字段未动画（恒 0）；原生口参数曲线有表情时不能被它清零
+      constZero: keys.every((k) => k[1] === 0),
+    });
   }
 
   if (unresolved) {
@@ -260,15 +265,32 @@ export function convertClip(
     );
   }
 
+  // 恒 0 的根迁移曲线若覆盖同 id 的原生参数曲线，会清零动作自带口型：
+  // 原生曲线存在时丢弃这条恒 0 迁移曲线；迁移曲线非恒 0 时仍保留为末位覆写
+  const nativeParamNames = new Set(
+    items
+      .filter((it) => !it.migrated && it.curve.Target === "Parameter")
+      .map((it) => it.curve.Id),
+  );
+  const kept = items.filter(
+    (it) =>
+      !(
+        it.migrated &&
+        it.constZero &&
+        nativeParamNames.has(it.curve.Id)
+      ),
+  );
+
   // Cubism 内核按曲线类型顺序求值（Model→Parameter→PartOpacity 三段循环，遇类型切换即停），目标混排会让其后同型曲线整体失效，按官方约定分组排序（稳定排序，同目标内相对次序不变）
   // 根对象迁移曲线（如口参数）排参数组末位：游戏侧是 LateUpdate 覆写，须晚于动作对口参数的直接写入
   const targetRank = { Model: 0, Parameter: 1, PartOpacity: 2 };
-  curves.sort((a, b) => {
-    const ra = targetRank[a.Target] ?? 1;
-    const rb = targetRank[b.Target] ?? 1;
+  kept.sort((a, b) => {
+    const ra = targetRank[a.curve.Target] ?? 1;
+    const rb = targetRank[b.curve.Target] ?? 1;
     if (ra !== rb) return ra - rb;
-    return (lateNames.has(a.Id) ? 1 : 0) - (lateNames.has(b.Id) ? 1 : 0);
+    return (a.migrated ? 1 : 0) - (b.migrated ? 1 : 0);
   });
+  const curves = kept.map((it) => it.curve);
 
   let duration = 0.0;
   for (const c of curves) {

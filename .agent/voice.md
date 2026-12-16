@@ -29,6 +29,7 @@
 - `cues` 键对齐 profile.json 的 `key`：普通词条用 `character_voice.key`，差分 Ex 用 `<key>_ex`，追加主界面段用 `main_<slot>`；值为 `{ bank, names }`，`names` 按优先序给候选 cue 名（变体在前、基础在后），供运行时播放时按 bank 查 cue。
 - 本地播放资产约定：模型同目录 `voice/<bankName>/<cue>.wav`，`bankName` 取 `voice.json.banks[bank]`（`main`/`battle`/`gift` 分别对应 `cv-<voice_key>` / `cv-<voice_key>-battle` / `cv-<voice_key>-gift`），文件名为 `cues[key].names` 的 cue 候选名。仓库与提取管线不落任何游戏音频资产，音频需用户本机按清单解码/转码后按该结构放置（`models/` 为 gitignore 目录）。
 - 播放链：`src/l2d/mount/l2dMount.js` 并行加载 `<id>.profile.json` 与 `<id>.voice.json`，并随 `motions` 事件上报；`src/App.vue` `onStageMotions()` 保存清单，`playTrigger()` 以词条 `key` 经 `src/stage/voice.js` `voiceUrls()` 解析候选 WAV，`playVoice()` 按优先序尝试、缺文件/解码失败回落下一候选，`stopVoice()` 在重播、切皮肤、切形态与卸载时打断。`src/platform/assets.js` `resolveAssetUrl()` 为 Audio 提供与 `fetchAsset()` 同一虚拟路径翻译。
+- 人物交互点点击语音：`src/l2d/mount/l2dMount.js` 把 `{ url, manifest: voice }` 挂到 `ctx.voice`；`src/l2d/motion/actions.js` `handleHitAreas()` 在反应动作实际起播后以动作组名经 `voiceActionUrls()`（`voiceKeyForAction()` + `voiceUrls()`）解析候选并 `playVoice()`（`touch_head`/`touch_body`/`touch_special` 分别映射 `headtouch`/`touch`/`touch2`），无对应词条的动作组不打断在播语音。spine 拖拽条目的 `action_cv`/`finish_cv` 由 `src/spine/interaction.js` `playAction()` 经 `onVoice` 回调交 `src/spine/mount/spineMount.js` 以 `voiceDragUrls()` 播放。
 
 ## 探针记录
 

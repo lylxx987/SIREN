@@ -254,6 +254,7 @@ export async function extractSkin(opts) {
   const raycastables = [];
   const paramsUi = new Map(); // CubismParameter _unmanagedIndex -> 参数 id（GO 名即参数 id）
   let mouthCtrl = null; // CubismMouthController typetree（根对象，动作可动画其 MouthOpening 字段）
+  let mouthInput = null; // CubismCriSrcMouthInput typetree（Gain/Smoothing：语音振幅 -> MouthOpening）
   const mouthParams = []; // CubismMouthParameter 标记的参数 id（口控制器 Destinations，即 MouthOpening 的实际写入口）
 
   for (const info of bundle.infos) {
@@ -290,6 +291,8 @@ export async function extractSkin(opts) {
         raycastables.push(goNames.get(gid) ?? `mesh_${info.pathID}`);
       } else if (cls === "CubismMouthController" && mouthCtrl === null) {
         mouthCtrl = tree;
+      } else if (cls === "CubismCriSrcMouthInput" && mouthInput === null) {
+        mouthInput = tree;
       } else if (cls === "CubismMouthParameter") {
         const pid = goNames.get(pathID(tree.m_GameObject.m_PathID));
         if (pid !== undefined) mouthParams.push(pid);
@@ -382,6 +385,31 @@ export async function extractSkin(opts) {
       `${id}.char.json`,
       encoder.encode(JSON.stringify(live2dChar, jsonReplacer, 2)),
     );
+  }
+
+  // 口型元数据（mouth.json）：运行时语音口型层需要口参数、Gain/Smoothing 与混合模式；
+  // 模板 lip_sync_gain/lip_smoothing 非零时覆盖 prefab 序列化值（与 live2d.lua 同源）
+  if (mouthCtrl || mouthInput || mouthParams.length) {
+    let gainRaw = Number(mouthInput?.Gain);
+    let smoothRaw = Number(mouthInput?.Smoothing);
+    if (lua?.shipSkinTemplate) {
+      try {
+        const template = readTemplateByPainting(lua.shipSkinTemplate, skinRef);
+        const luaGain = Number(template.lip_sync_gain);
+        const luaSmooth = Number(template.lip_smoothing);
+        if (Number.isFinite(luaGain) && luaGain > 0) gainRaw = luaGain;
+        if (Number.isFinite(luaSmooth) && luaSmooth > 0) smoothRaw = luaSmooth;
+      } catch {
+        // 模板缺失不阻碍基础口型元数据落盘
+      }
+    }
+    const mouth = {
+      params: [...new Set(mouthParams)],
+      blendMode: Number(mouthCtrl?.BlendMode ?? 0) || 0,
+      gain: Number.isFinite(gainRaw) && gainRaw > 0 ? gainRaw : 4,
+      smoothing: Number.isFinite(smoothRaw) && smoothRaw >= 0 ? smoothRaw : 0,
+    };
+    emit(`${id}.mouth.json`, jsonBytes(mouth, null, 2));
   }
 
   // --- 动画

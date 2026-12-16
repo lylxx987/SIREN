@@ -39,6 +39,79 @@ export function normalizeCurveTargetOrder(data) {
   }
   return data;
 }
+function curveIsConstantZero(curve) {
+  const segs = curve?.Segments;
+  if (!Array.isArray(segs) || segs.length < 2) return false;
+  if (segs[1] !== 0) return false;
+  for (let i = 2; i < segs.length; ) {
+    const type = segs[i];
+    if (type === 1) {
+      if (i + 6 >= segs.length) return false;
+      if (segs[i + 2] !== 0 || segs[i + 4] !== 0 || segs[i + 6] !== 0)
+        return false;
+      i += 7;
+    } else {
+      if (i + 2 >= segs.length) return false;
+      if (segs[i + 2] !== 0) return false;
+      i += 3;
+    }
+  }
+  return true;
+}
+
+function recountMotionMeta(data, curves) {
+  let totalSegmentCount = 0;
+  let totalPointCount = curves.length;
+  for (const curve of curves) {
+    const segs = curve?.Segments;
+    if (!Array.isArray(segs)) continue;
+    let i = 2;
+    while (i < segs.length) {
+      const type = Math.trunc(segs[i]);
+      i += [3, 7, 3, 3][type] ?? 3;
+      totalSegmentCount += 1;
+      totalPointCount += type === 1 ? 3 : 1;
+    }
+  }
+  if (data?.Meta && typeof data.Meta === "object") {
+    data.Meta.CurveCount = curves.length;
+    data.Meta.TotalSegmentCount = totalSegmentCount;
+    data.Meta.TotalPointCount = totalPointCount;
+  }
+}
+
+/**
+ * 旧烘焙产物里根 MouthOpening 迁移来的恒 0 口参数曲线排在原生曲线之后，会把动作
+ * 自带口型整段清零；加载期丢掉这类“后置恒 0 重复曲线”，让先行原生曲线重新生效。
+ */
+export function pruneShadowedConstantCurves(data) {
+  const curves = data?.Curves;
+  if (!curves?.length) return data;
+  const byId = new Map();
+  for (let i = 0; i < curves.length; i++) {
+    const c = curves[i];
+    if (c?.Target !== "Parameter" || typeof c.Id !== "string") continue;
+    if (!byId.has(c.Id)) byId.set(c.Id, []);
+    byId.get(c.Id).push(i);
+  }
+  const drop = new Set();
+  for (const indices of byId.values()) {
+    if (indices.length < 2) continue;
+    let seenNonZero = false;
+    for (const idx of indices) {
+      const constZero = curveIsConstantZero(curves[idx]);
+      if (constZero && seenNonZero) drop.add(idx);
+      if (!constZero) seenNonZero = true;
+    }
+  }
+  if (!drop.size) return data;
+  const kept = curves.filter((_, i) => !drop.has(i));
+  data.Curves = kept;
+  if (Array.isArray(data.Meta?.Curves)) data.Meta.Curves = kept;
+  recountMotionMeta(data, kept);
+  return data;
+}
+
 // 当前活动舞台上下文：App.vue 对 Stage 用 :key 逐皮肤整体重挂（每次切皮肤都是全新挂载），每次重挂都是**新 ctx**——而本模块的补丁是原型级单例（installed 幂等，只装一次），闭包里不能捕获首个 ctx，必须经 activeCtx 跟随当前活动舞台，否则皮肤切换后回落读的是死挂载的 ctx.orch（idleIndex 停在旧会话）
 let activeCtx = null;
 
@@ -80,7 +153,7 @@ export function installMotionPatches(ctx) {
   ) {
     const motion = createMotion.call(
       this,
-      normalizeCurveTargetOrder(data),
+      pruneShadowedConstantCurves(normalizeCurveTargetOrder(data)),
       group,
       definition,
     );

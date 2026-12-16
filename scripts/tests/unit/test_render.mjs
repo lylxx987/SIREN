@@ -211,8 +211,10 @@ if (!cubismCoreAvailable()) {
   const { loadMocModel } = await import("../helpers/cubism.mjs");
   // motionPatches 顶层 import 依赖 Core 先就位（dist 模块顶层检查 window.Live2DCubismCore）
   await loadMocModel("models/fulici/fulici_2").catch(() => {});
-  const { normalizeCurveTargetOrder } =
-    await import("../../../src/l2d/motion/patches.js");
+  const {
+    normalizeCurveTargetOrder,
+    pruneShadowedConstantCurves,
+  } = await import("../../../src/l2d/motion/patches.js");
 
   const curve = (id, target) => ({
     Id: id,
@@ -281,6 +283,54 @@ if (!cubismCoreAvailable()) {
   {
     const out = normalizeCurveTargetOrder(undefined);
     check("空数据不抛错", out === undefined);
+  }
+
+  {
+    // 旧产物：原生 ParamMouthOpenY 动画曲线在前、迁移的恒 0 曲线在后且覆盖生效
+    const native = {
+      Id: "ParamMouthOpenY",
+      Target: "Parameter",
+      Segments: [0, 0, 0, 1, 1],
+    };
+    const zero = {
+      Id: "ParamMouthOpenY",
+      Target: "Parameter",
+      Segments: [0, 0, 2, 2, 0],
+    };
+    const data = {
+      Curves: [native, zero],
+      Meta: {
+        CurveCount: 2,
+        TotalSegmentCount: 2,
+        TotalPointCount: 4,
+        Curves: [native, zero],
+      },
+    };
+    const out = pruneShadowedConstantCurves(data);
+    eq("丢弃后置恒 0 重复口型曲线", out.Curves, [native]);
+    eq("Meta 镜像同步裁剪", out.Meta.Curves, [native]);
+    eq("Meta 曲线数同步", out.Meta.CurveCount, 1);
+    eq("Meta 段数同步", out.Meta.TotalSegmentCount, 1);
+    eq("Meta 点数同步", out.Meta.TotalPointCount, 2);
+  }
+
+  {
+    const native = {
+      Id: "ParamMouthOpenY",
+      Target: "Parameter",
+      Segments: [0, 0, 0, 1, 1],
+    };
+    const nonzero = {
+      Id: "ParamMouthOpenY",
+      Target: "Parameter",
+      Segments: [0, 0.5, 2, 2, 0.5],
+    };
+    const data = {
+      Curves: [native, nonzero],
+      Meta: { Curves: [native, nonzero] },
+    };
+    const out = pruneShadowedConstantCurves(data);
+    eq("非恒 0 的迁移覆写曲线保留", out.Curves, [native, nonzero]);
   }
 }
 

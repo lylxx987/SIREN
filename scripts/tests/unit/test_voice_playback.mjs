@@ -10,6 +10,7 @@ import {
   setVoiceMuted,
   setVoiceVolume,
   stopVoice,
+  voiceActionUrls,
   voiceDragUrls,
   voiceGain,
   voiceKeyForAction,
@@ -74,6 +75,20 @@ section("voiceUrls：候选序与 bank 路径");
   ]);
   eq("无词条/无清单返回空", voiceUrls(MODEL_URL, MANIFEST, "nope"), []);
   eq("无清单返回空", voiceUrls(MODEL_URL, null, "login"), []);
+}
+
+section("voiceActionUrls：点击反应动作组名 -> 语音候选");
+{
+  const manifest = {
+    banks: { main: "cv-10226" },
+    cues: { touch: { bank: "main", names: ["touch_3", "touch"] } },
+  };
+  eq("touch_body -> touch", voiceActionUrls(MODEL_URL, manifest, "touch_body"), [
+    "/models/linuo/linuo_3/voice/cv-10226/touch_3.wav",
+    "/models/linuo/linuo_3/voice/cv-10226/touch.wav",
+  ]);
+  eq("无映射动作返回空", voiceActionUrls(MODEL_URL, manifest, "touch_idle1"), []);
+  eq("无清单返回空", voiceActionUrls(MODEL_URL, null, "touch_body"), []);
 }
 
 section("voiceDragUrls：spine 拖拽 CV 主 bank 候选");
@@ -161,6 +176,78 @@ section("spine 交互：action 事件播 actionCv，complete 播 finishCv");
   eq("complete 播 finishCv 并回落待机", played.length, 2);
   eq("finishCv 取自候选", ["touch_1", "touch_2"].includes(played[1]), true);
   eq("complete 后监听器已回收", listener, null);
+}
+
+section("L2D 点击人物交互点：按命中动作组播报语音");
+{
+  const { cubismCoreAvailable, loadCubismCore } =
+    await import("../helpers/cubism.mjs");
+  if (cubismCoreAvailable()) {
+    await loadCubismCore();
+    const { createActions } =
+      await import("../../../src/l2d/motion/actions.js");
+    const created = [];
+    class FakeAudio {
+      constructor(url) {
+        this.url = url;
+        this.volume = 1;
+        created.push(this);
+      }
+      addEventListener() {}
+      play() {
+        return Promise.resolve();
+      }
+      pause() {}
+      removeAttribute() {}
+      load() {}
+    }
+    const prevAudio = globalThis.Audio;
+    globalThis.Audio = FakeAudio;
+    const runtime = {
+      firstVisibleHit: (areas) => areas[0] ?? "",
+      playHitMotion: (name) => {
+        if (name === "none") return null;
+        if (name === "touch_idle1") return { group: "touch_idle1" };
+        return { group: name.replace(/2$/, "") };
+      },
+    };
+    const ctx = {
+      runtime,
+      orch: null,
+      lastGesture: "tap",
+      currentMotion: { value: "" },
+      voice: {
+        url: MODEL_URL,
+        manifest: {
+          banks: { main: "cv-10226" },
+          cues: {
+            touch: { bank: "main", names: ["touch_3"] },
+            headtouch: { bank: "main", names: ["headtouch_3"] },
+          },
+        },
+      },
+    };
+    const actions = createActions(ctx);
+    eq("未命中任何动作不播语音", (actions.handleHitAreas(["none"]), created.length), 0);
+    actions.handleHitAreas(["touch_body"]);
+    eq(
+      "命中 touch_body 播 touch 语音",
+      created.at(-1)?.url,
+      "/models/linuo/linuo_3/voice/cv-10226/touch_3.wav",
+    );
+    actions.handleHitAreas(["touch_head2"]);
+    eq(
+      "命中 touch_head 分区播 headtouch 语音",
+      created.at(-1)?.url,
+      "/models/linuo/linuo_3/voice/cv-10226/headtouch_3.wav",
+    );
+    const before = created.length;
+    actions.handleHitAreas(["touch_idle1"]);
+    eq("无对应词条的动作组不触发语音", created.length, before);
+    stopVoice();
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
 }
 
 section("语音音量与静音持久化");
