@@ -137,7 +137,7 @@ export function createGestures(ctx) {
       const ly = (y - m.position.y) / Math.max(m.scale.y, 1e-9);
       // spine 无 meshHitTest 回落路径，未命中也到此为止（返回值只作诊断）
       if (maxDist >= DRAG_THRESHOLD) interact.dragAt(lx, ly);
-      else interact.tapAt(lx, ly);
+      else if (!interact.tapAt(lx, ly)) interact.onBlankTap?.();
       return;
     }
     if (!ctx.model?.internalModel) return;

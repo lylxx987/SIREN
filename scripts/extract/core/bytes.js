@@ -69,3 +69,20 @@ export class ByteReader {
     return this.dv.getInt32(off, false);
   }
 }
+
+// int64 路径 ID 的 JSON 序列化：安全整数落 number，超出的落十进制字符串
+//（JS number 有精度上限，直写会失真）
+export const jsonReplacer = (k, v) =>
+  typeof v === "bigint"
+    ? v >= BigInt(Number.MIN_SAFE_INTEGER) &&
+      v <= BigInt(Number.MAX_SAFE_INTEGER)
+      ? Number(v)
+      : v.toString()
+    : v;
+
+const jsonEncoder = new TextEncoder();
+
+// JSON -> UTF-8 字节（产物落盘统一口径）
+export function jsonBytes(value, replacer = null, space) {
+  return jsonEncoder.encode(JSON.stringify(value, replacer, space));
+}

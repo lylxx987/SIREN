@@ -28,7 +28,7 @@
 //       CubismPhysicsController._rig 序列化数据，不经这份 JSON）——落盘时按 _rig.SubRigs[i].Normalization
 //       逐条注入补齐；非 UTF-8 的 TextAsset 落 .bin 原始字节
 //     - Unity AnimationClip (streamed+constant 曲线, CRC32 哈希绑定) -> motion3.json
-//     - moc3 默认值：头部 0x40 起是节偏移表，表[51/52/53]=max/min/defaults（详见 extract/moc3.js）
+//     - moc3 默认值：头部 0x40 起是节偏移表，表[51/52/53]=max/min/defaults（详见 extract/l2d/moc3.js）
 
 import { mkdirSync, writeFileSync, statSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -36,9 +36,9 @@ import { fileURLToPath } from "node:url";
 import process from "node:process";
 
 import { extractSkin } from "./extract/api.js";
-import { encodePng } from "./extract/png.js";
-import { loadLuaSources } from "./extract/nodeIo.js";
-import { toU8 } from "./extract/bytes.js";
+import { encodePng } from "./extract/core/png.js";
+import { loadLuaSources } from "./extract/core/nodeIo.js";
+import { toU8 } from "./extract/core/bytes.js";
 
 // 固定路径约定：bundle 由 pull_bundles.js 拉到 .tmp/bundles/<skin_id>，产物按 models/<角色>/<skin_id>/ 归档（scan_models.mjs 按此路径生成清单）
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");

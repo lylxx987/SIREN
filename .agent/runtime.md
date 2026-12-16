@@ -39,7 +39,7 @@
 
 ## 引擎一致性
 
-真引擎与裸曲线有四处合法分歧：物理输出、结尾淡出、混合期、一帧延迟。自建测试引擎须带 fades 表（fades 表来源 scripts/extract/animator.js `animatorFades()`），否则结论不可信。
+真引擎与裸曲线有四处合法分歧：物理输出、结尾淡出、混合期、一帧延迟。自建测试引擎须带 fades 表（fades 表来源 scripts/extract/l2d/animator.js `animatorFades()`），否则结论不可信。
 
 - pixi v6 事件管线失效，涉及原生事件的监听均经替代通道实现（stage/gestures.js / stage/clickEffect.js 自持 pointer 监听）。
 - HUD 差分面板中，物理输出口与 effect 组的差分行是合法噪声，非缺陷信号（l2d/hud/index.js `motionDiffReadout()`）。

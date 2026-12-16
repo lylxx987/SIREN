@@ -2,7 +2,7 @@
 // 混合形态分流）、main 词数截断、好感度追加段 MainEx 插位与动作回退、差分 Ex 按钮、
 // 差分标记、台词数据回退默认皮肤、profile_index 排序。全部合成 Lua 快照文本，不依赖真资产。
 import { suite } from "../helpers/suite.mjs";
-import { bakeProfileFromSources } from "../../extract/lua.js";
+import { bakeProfileFromSources } from "../../extract/l2d/profileBake.js";
 
 const { eq, section, finish } = suite("profile bake");
 

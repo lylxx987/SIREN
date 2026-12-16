@@ -51,7 +51,6 @@ export async function mountL2dModel(ctx, url) {
   ctx._spineFit = null;
   ctx._spineTransition = null;
   ctx._spineTrigger = null;
-  ctx._spineExprName = null;
   // 上一轮换出定格随挂载终结：新模型的 FinishAction→changeActionIdle 链恢复正常；
   // 换出动画并行加载期（_revealHold）旧模型的 change_out 还在播，定格窗口保持到闸门放行
   if (!ctx._revealHold) ctx._holdPose = null;

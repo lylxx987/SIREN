@@ -19,7 +19,7 @@ import {
   convertClip,
   CRC_MOUTH,
   CRC_VALUE,
-} from "../../../scripts/extract/motion.js";
+} from "../../../scripts/extract/l2d/motion3.js";
 
 const { check, eq, section, finish } = suite("mouth lip sync");
 

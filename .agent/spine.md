@@ -13,10 +13,10 @@
 ## 资源对与判据
 
 - 设备侧类别目录 `files/AssetBundles/spinepainting/`：旧结构主 bundle `spinepainting/<painting>` 只含 SkeletonGraphic UI 预制体（几 KB 壳），骨架/图集/贴图在伴生 `<painting>_res` bundle（SkeletonDataAsset / SpineAtlasAsset / .skel / .atlas / Texture2D）；9.8 重导出后新结构见上节。
-- 判据：主 bundle 的 MonoScript 表含 `SkeletonGraphic` 即 spine 皮肤（spineBake.js `isSpineBundle()`）。
+- 判据：主 bundle 的 MonoScript 表含 `SkeletonGraphic` 即 spine 皮肤（spine/bake.js `isSpineBundle()`）。
 - 拉取：pull_bundles.js `readSpineIndex()` 解析 hashes.csv（全类别总索引）的 spinepainting/ 条目，按名拉取连带 `_res`（仅设备索引有该条目时派 job，索引无条目按残留清理，见上节）；`syncIndex()` 已前移到拉取之前，首个 ani 皮肤拉取前需先跑过一次 `--index`。changeskin/ 类别（换装转场覆盖层）不在 pull_bundles 支持内，用 adb 直拉到 `.tmp/bundles/`。
 
-## .skel 二进制语法（spineSkel.js `parseSkel()`）
+## .skel 二进制语法（spine/skel/parse.js `parseSkel()`，读取原语见 skel/reader.js `SkelReader()`）
 
 - spine 4.3.23 二进制，语法权威 = 官方 spine-ts/spine-libgdx 4.3 SkeletonBinary（对 mosike_2/daofeng_8/bawu_2 实测逐字段吻合，**未见游戏魔改**——3.8 时代的 nonessential 占位 int 在 4.3 骨架不存在）。
 - 头部：int64 hash（低/高各 int32）+ 版本串 + AABB 四 float + referenceScale + nonessential bool + strings 表（官方 4.2 起格式；referenceScale 所有运行时实现均为 data-only，转换忽略）。float/int32 大端（C# BinaryWriter 语义），varint 无符号 7 位续位编码，zigzag 仅事件 int。
@@ -24,15 +24,15 @@
 - 附件类型 0..6（region/boundingbox/mesh/linkedmesh/path/point/clipping）；约束统一循环类型字节 0..4（ik/path/transform/physics/slider）。4.2+ 独有（physics/slider 约束、inherit 时间轴、drawOrder 文件夹时间轴）实测骨架未用，解析器保留解码、转换层降级并经 warn 上报。
 - 读取器带 guard 包装，抛错带偏移 + 十六进制上下文；解析完强制校验 `pos === bytes.length`（残留即语法分歧，宁可爆错不静默）。
 
-## 转换方言（spineSkel.js `toSpine41Json()`）
+## 转换方言（spine/skel/json41.js `toSpine41Json()`）
 
 - 落笔方言 = 官方 spine 4.1 JSON（`skeleton.spine` 必须以 "4.1" 开头，pixi-spine 读取器硬校验），由 @pixi-spine/runtime-4.1 的 SkeletonJson 加载。
 - 官方口径要点：events 是事件名为键的对象（无 name 字段）；时间轴颜色帧用十六进制串（rgba/rgb → `color`，rgba2/rgb2 → `light`+`dark`，alpha → `value`）；单值时间轴帧键为 `value`；deform 帧只存跨度值 + 可选 `offset`；drawOrder offsets 的 `slot` 是槽名；sequence 附件键 `{count, start, digits, setup}`，时间轴 mode 为枚举名（hold/once/loop/pingpong）；linkedmesh 的 `timelines` 键 = inheritTimelines（默认 true 省略）；曲线 = 按值拼接的平铺控制点数组（`[c1x,c1y,c2x,c2y,...]`，stepped 用字符串）。
 - 4.3 → 4.1 降级点：transform 约束的属性映射表仅支持「同名线性映射」标准形（max 只在 clamp 开启时生效，clamp 关闭忽略）；inherit 时间轴丢弃（骨骼按 setup inherit 落 `transform` 键）；physics/slider 时间轴、drawOrder 文件夹时间轴丢弃——均经 warn 上报不静默。
-- 加权顶点落 JSON 时必须转 4 元组（`[count, boneIdx, x, y, weight, ...]`，spineSkel.js `weightedJson()`）——二进制权重是每骨 3 float（x,y,w），pixi-spine 4.1 的 readVertices 按 4 元组切分，3 元组直灌会让骨骼索引整体错位、渲染期 `skeletonBones[bones[v]].matrix` 越界崩帧（加载期不报错，只有实机渲染才暴露）；
+- 加权顶点落 JSON 时必须转 4 元组（`[count, boneIdx, x, y, weight, ...]`，skel/json41.js `weightedJson()`）——二进制权重是每骨 3 float（x,y,w），pixi-spine 4.1 的 readVertices 按 4 元组切分，3 元组直灌会让骨骼索引整体错位、渲染期 `skeletonBones[bones[v]].matrix` 越界崩帧（加载期不报错，只有实机渲染才暴露）；
 - 槽位两色暗色落 `dark` 键（二进制 rgb888 整数，-1 哨兵省略）；twoColor 时间轴目标槽位必须有 dark，缺键每帧崩（jianwu_3 的 login/touch_special 曾中招，4.1 同样适用）。
 
-## 烘焙（spineBake.js `bakeSpine()`）
+## 烘焙（spine/bake.js `bakeSpine()`）
 
 - 变体表 = res 内全部 SkeletonDataAsset。4.x 导出的 atlasAssets 接线可能错挂（bawu_2 实测：非 hx SkeletonDataAsset 指向 hx Atlas）——atlasFile 与变体名不匹配时按 `<变体>.atlas` 名纠偏（warn 上报），匹配不到沿用原引用。预制体两种路由：分层 `resolveComposition()`（根 GameObject 的 RectTransform 子层级按序挂多个 SkeletonGraphic，共享坐标系，返回有序分区表）与单骨架 `resolveDefaultVariant()`（prefabItem[0] → SkeletonGraphic → skeletonDataAsset）。
 - 产物（models/<角色>/<皮肤>/，与 L2D 皮肤同目录约定）：
@@ -41,7 +41,7 @@
 - 贴图行序统一 top-down：ASTC 与 exportFile 两路径翻转口径一致（texture.js `decodeAstcTexture()` flip 默认 true；flip=false 保留 Unity 自底向上原始行序）。pixi-spine 无 spine-unity 的内部 UV 转换，必须给标准 top-down PNG。
 - 坑：.skel/.atlas 的 TextAsset 必须经 `info.object.data` 取原始字节；typetree 的 m_Script 经 UTF-8 解码已毁二进制段。
 - 贴图 alpha 语义（4.x）：逐像素实测（半透明像素 RGB vs A）为**直通 alpha**——4.x 编辑器会按导出设置把 `pma: true` 写进 .atlas 文本，但 spine-unity 的真实 PMA 开关在材质 shader 上不读该行，属假声明（bawu_2 实测声明 true 而贴图直通）；pixi-spine 却信该行——烘焙时剥离 `pma:` 行（CRLF/LF 通吃），一律按默认 UNPACK 加载。3.8 时代相反：贴图是真预乘且 atlas 无此行（需注入）。判定方法：预乘则 RGB ≤ A 恒成立，出现 RGB > A 即直通铁证。
-- atlas 页面声明尺寸与实际贴图尺寸不一致时（美术 2x 导出、贴图减半导入）按贴图实际尺寸等比缩写该页坐标（spineBake.js `scaleAtlasPages()`，正则含 4.x 的 `bounds:` 键）；9.8 客户端新导出的 atlas 页尺寸与贴图一致，缩写为空操作。
+- atlas 页面声明尺寸与实际贴图尺寸不一致时（美术 2x 导出、贴图减半导入）按贴图实际尺寸等比缩写该页坐标（spine/bake.js `scaleAtlasPages()`，正则含 4.x 的 `bounds:` 键）；9.8 客户端新导出的 atlas 页尺寸与贴图一致，缩写为空操作。
 - atlas 文本格式 4.x：区域键从 `xy:/size:/orig:/offset:` 变为 `bounds:x,y,w,h` + `rotate:90`；pixi-spine base 的 AtlasReader 两代键都认（regionFields["bounds"] 原生支持），atlas 文本原样落盘即可。
 - 转场镜头安全区 `cameraCoverRects()`：4.3 模型口径（skins 附件表按槽位索引、骨骼 parent 是索引、骨骼时间轴 frames 帧值在 `values` 数组），链上 scale/translate 时间轴展平采样。
 - 入口：extract.js `main()` spine 分支——isSpineBundle 命中则要求 BUNDLE_DIR 下存在 `<modelId>_res`（缺失即报错），显示名经 lua.js `readTemplateByPainting()` 取自 ship_skin_template.lua，`bakeSpine()` 后直接 return，不走 L2D 管线。
@@ -70,4 +70,4 @@
 ## 测试
 
 - 4.3 解析链无独立单测：整链（解析→4.1 JSON→pixi-spine 加载）由 `.tmp/spine43ref/probe_json43.mjs` 探针验证（mosike_2 645 骨骼 / daofeng_8 / bawu_2 三副骨架全绿），探针不入测试入口；语法权威核对用 `.tmp/spine43ref/SkeletonBinary.ts|java`（4.3 分支官方规格）。仓库不留特化探针的纪律不适用于 .tmp（gitignore 工作区）。
-- **转换语义验收 = 差分审计器**：scripts/tests/probe/spine_audit.mjs——parseSkel(4.3) vs 转换 JSON 全类别逐字段对账（骨骼/约束/附件/时间轴含曲线逐段），0 分歧 = 语义一致；语义分歧与排查纪律见 spine-interaction.md 审计节、traps.md spine 类。改 spineSkel.js/spineBake.js 转换逻辑后必跑。
+- **转换语义验收 = 差分审计器**：scripts/tests/probe/spine_audit.mjs——parseSkel(4.3) vs 转换 JSON 全类别逐字段对账（骨骼/约束/附件/时间轴含曲线逐段），0 分歧 = 语义一致；语义分歧与排查纪律见 spine-interaction.md 审计节、traps.md spine 类。改 skel/parse.js、skel/animation.js、skel/json41.js、spine/bake.js 转换逻辑后必跑。

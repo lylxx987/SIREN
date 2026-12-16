@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 
 import { compareSkinNames } from "./dev/models.js";
-import { readAllSkinTemplates } from "./extract/lua.js";
+import { readAllSkinTemplates } from "./extract/core/lua.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TEMPLATE_PATH = resolve(

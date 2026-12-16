@@ -21,7 +21,7 @@
 
 ## 查看器实现
 
-- 烘焙：`scripts/extract/lua.js` `bakeProfileFromSources()` → `<id>.profile.json`（api.js 与 l2d.json 同段触发，快照缺表时跳过）。滤网照搬游戏 L2D 分支，解锁类门控按用户定案全部放开：好感度/誓约/蓝图/META 视为满档、touch2 与 get 门控放开，只保留 `-1` 隐藏；不烘焙台词气泡（只播动作）；非词条动作组（touch_idle/touch_drag/idle/change_* 等游戏档案页没有的）彻底不进面板。
+- 烘焙：`scripts/extract/l2d/profileBake.js` `bakeProfileFromSources()` → `<id>.profile.json`（api.js 与 l2d.json 同段触发，快照缺表时跳过）。滤网照搬游戏 L2D 分支，解锁类门控按用户定案全部放开：好感度/誓约/蓝图/META 视为满档、touch2 与 get 门控放开，只保留 `-1` 隐藏；不烘焙台词气泡（只播动作）；非词条动作组（touch_idle/touch_drag/idle/change_* 等游戏档案页没有的）彻底不进面板。
 - 前端：mount/l2dMount.js 加载 profile.json 并随 `motions` 事件第二参上报；App.vue `triggerItems` 词条优先，无 profile.json 回退动作组清单（TRIGGER_ORDER 序）；Ex 按钮 `action` 在模型缺 `_ex` 组时回落 `fallback` 基础动作（游戏 `checkActionExist` 同语义）；StateTab.vue 渲染差分小字角标（游戏 tag_diff，判据 `ExistDifferentWord`：非默认皮肤且写了该词）。
 - Ex 语义注记：`_ex` 是语音差分（cvPath 后缀 `_exN`），本仓模型无任何 `_ex` 动作组，Ex 按钮点击实际都回落基础动作。
 

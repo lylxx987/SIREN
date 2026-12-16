@@ -94,8 +94,8 @@
 
 ### 烘焙产物（spine.json 新增字段）
 
-- `dragData`（scripts/extract/spineDrag.js `bakeSpineDragData()`，源 = spinepaintingconst.lua 的 `ship_drag_datas`）：`{hitArea: [白名单], type: "normal"|"list", lockLayer, actionEnable?, config[]}`；查表**大小写不敏感**（游戏权威 painting 串带原大小写 vs bundle 名全小写，见拖拽配置节）。config 条目 `hit/skin/click/idle/action/changeIdle/event/skinChange/actionCv/finishCv/fold/effectHide/clearTrack/active/isDefault/favor/lit...`，string|Array 原型保留（游戏 doDragAction 按源类型分流：同表成对随机 / idle 同位取动作 / 补账字符串直用与数组独立随机）；`active` 仅源条目显式给出时透传（缺省 = 无 active = 触区受门控，补 true 会把门控语义整个翻掉）。快照缺文件时字段缺省 = 全旁路。
-- `hitAreas`（spineBake.js `resolveHitAreaRects()`）：预制体 hitArea 容器下全部命名子触区矩形 `{[名]: {cx, cy, width, height}}`（UGUI 坐标，只扫容器直接子节点——已逐棵探针验证与游戏 getDragTouchAble 枚举同口径）；单矩形 `hitArea` 保留取景用。
+- `dragData`（scripts/extract/spine/drag.js `bakeSpineDragData()`，源 = spinepaintingconst.lua 的 `ship_drag_datas`）：`{hitArea: [白名单], type: "normal"|"list", lockLayer, actionEnable?, config[]}`；查表**大小写不敏感**（游戏权威 painting 串带原大小写 vs bundle 名全小写，见拖拽配置节）。config 条目 `hit/skin/click/idle/action/changeIdle/event/skinChange/actionCv/finishCv/fold/effectHide/clearTrack/active/isDefault/favor/lit...`，string|Array 原型保留（游戏 doDragAction 按源类型分流：同表成对随机 / idle 同位取动作 / 补账字符串直用与数组独立随机）；`active` 仅源条目显式给出时透传（缺省 = 无 active = 触区受门控，补 true 会把门控语义整个翻掉）。快照缺文件时字段缺省 = 全旁路。
+- `hitAreas`（spine/geometry.js `resolveHitAreaRects()`）：预制体 hitArea 容器下全部命名子触区矩形 `{[名]: {cx, cy, width, height}}`（UGUI 坐标，只扫容器直接子节点——已逐棵探针验证与游戏 getDragTouchAble 枚举同口径）；单矩形 `hitArea` 保留取景用。
 - 起播语义：`startPart()` 恒循环（prefab startingLoop 全为 false，照抄会停格，见 traps.md）。
 
 ### 运行时

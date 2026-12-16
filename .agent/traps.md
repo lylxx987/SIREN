@@ -2,15 +2,15 @@
 
 ## 提取 / 解析类
 
-- bundle 解析出 undefined → 小文件走 8KB Buffer 池，Buffer 的 `.buffer` 带池内偏移；loadBundle() 已包 Uint8Array 拷出精确 ArrayBuffer（scripts/extract/bundle.js `loadBundle()`）。
+- bundle 解析出 undefined → 小文件走 8KB Buffer 池，Buffer 的 `.buffer` 带池内偏移；loadBundle() 已包 Uint8Array 拷出精确 ArrayBuffer（scripts/extract/core/bundle.js `loadBundle()`）。
 - 提取日志 `While parsing type <X>: Range error` 空警报 → unityfs-js 读取入口先触摸强类型类（旧 Unity 字段序硬编码）失败被其内部 catch，随即走 typetree 通用解析成功——新旧 bundle 皆然，数据无损，无需处理。
 - .skel/.atlas 解析出坏二进制 → TextAsset 走了 typetree m_Script（UTF-8 解码毁二进制段），必须经 `info.object.data` 取原始字节（spineBake.js）。
-- defaults.json 缺失、提取日志报「moc3 参数表解析失败」→ moc3 版本字节曾被检查限制为 4/5，v1/v2（Cubism 3 老皮肤）被拒；实际 1/2/4/5 节表同构，已放行（extract/moc3.js `moc3ParamTables()`，对账 test_moc3_params.mjs）。版本 3 无样本仍未开放。
+- defaults.json 缺失、提取日志报「moc3 参数表解析失败」→ moc3 版本字节曾被检查限制为 4/5，v1/v2（Cubism 3 老皮肤）被拒；实际 1/2/4/5 节表同构，已放行（extract/l2d/moc3.js `moc3ParamTables()`，对账 test_moc3_params.mjs）。版本 3 无样本仍未开放。
 
 ## 输出「趴平」/ 全 0 类
 
-- 物理输出全趴 → physics3.json 缺 Normalization：烘焙注入在 scripts/extract/physics.js `injectPhysicsNormalization()`。注意区分：合法 0 = 输入被 key 成 0，不是 bug。
-- 动作「不全」、引导环不亮 → 曲线目标混排（内核求值遇类型切换即停），extract 双层修复：scripts/extract/motion.js `convertClip()` + 运行时侧 src/l2d/motion/patches.js `normalizeCurveTargetOrder()`；同类现象先排除混排。
+- 物理输出全趴 → physics3.json 缺 Normalization：烘焙注入在 scripts/extract/l2d/physics.js `injectPhysicsNormalization()`。注意区分：合法 0 = 输入被 key 成 0，不是 bug。
+- 动作「不全」、引导环不亮 → 曲线目标混排（内核求值遇类型切换即停），extract 双层修复：scripts/extract/l2d/motion3.js `convertClip()` + 运行时侧 src/l2d/motion/patches.js `normalizeCurveTargetOrder()`；同类现象先排除混排。
 
 ## 姿态类
 
@@ -29,7 +29,7 @@
 - 触点全灭 → 两条已知根因：canPlay 前置是 moc 默认不可满足的姿态顺带值；或节点因 motionStart 竞态滞留默认值（补账点 mount/l2dMount.js 末尾）。
 - 「框无点」→ 分区路由缓存键须含姿态维度（interaction/hints.js `resolveRoute()`）。
 - 巨大判定框（数千像素）→ 背景板网格分区本体，非 bug（interaction/hitTest.js `meshHitTest()` 对整块网格照常命中，如 wuzang_3 touch_drag4）。
-- 交互配置条目序号与分区名错位 → 条目号 ≠ 分区命名号，逐条核对（配置源 scripts/extract/lua.js `parseShipL2d()`）。
+- 交互配置条目序号与分区名错位 → 条目号 ≠ 分区命名号，逐条核对（配置源 scripts/extract/l2d/l2dBake.js `parseShipL2d()`）。
 - 摆位机同支动作重播被引擎拒绝 → 次序须先切变体后播（actions.js `playMotion()`）。
 - 摸头/摸身起播回不到正面 → 表外补账只跳过 applyEnd 真正落账的表项，carryPids 类参数须照写不照表（interaction/runtime.js `applyEnd()` 内 seq 守卫段）。
 

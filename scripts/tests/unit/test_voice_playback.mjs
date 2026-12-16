@@ -131,6 +131,7 @@ section("spine 交互：action 事件播 actionCv，complete 播 finishCv");
   };
   const model = {
     state,
+    spineData: { animations: [] },
     skeleton: {
       data: {
         findAnimation: (n) => animations[n] ?? null,

@@ -7,7 +7,7 @@ import fs from "fs";
 import path from "path";
 import { suite } from "../helpers/suite.mjs";
 import { loadCubismCore, CORE_PATH } from "../helpers/cubism.mjs";
-import { moc3ParamTables } from "../../extract/moc3.js";
+import { moc3ParamTables } from "../../extract/l2d/moc3.js";
 
 const { eq, finish } = suite("moc3 params vs core");
 

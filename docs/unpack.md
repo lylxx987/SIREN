@@ -92,8 +92,8 @@ AnyState 转移自带过渡时长（`m_TransitionDuration`，`m_HasFixedDuration
 
 ani 动态皮肤使用 spine 骨架动画而非 Cubism。资源两种结构并存（CN 9.8 重导出起）：旧结构主 bundle `spinepainting/<painting>` 只含 SkeletonGraphic UI 预制体，骨架数据在伴生 `<painting>_res` bundle 中（SkeletonDataAsset、SpineAtlasAsset、.skel 二进制、.atlas 文本与 ASTC 贴图）；新结构骨架/图集/贴图**内嵌主 bundle**（与 changeskin 转场同构），设备索引不再有 `_res` 条目。本地残留旧结构 `_res`（9.8 前拉取）会以旧格式毒化解析——拉取链按设备索引自动清理，提取按主包内嵌 `.skel` 判自包含并忽略残留。
 
-- `.skel` 是 spine 4.3 系二进制（CN 9.8 客户端起全量 4.3.23，含老皮肤重导出），语法以官方 spine 4.3 运行时 SkeletonBinary 为准（实测无游戏魔改）；`spineSkel.js` 的 `parseSkel()` 解析、`toSpine41Json()` 转换为官方 spine 4.1 JSON 方言，由 @pixi-spine/runtime-4.1 加载。解析完强制校验读满全部字节，语法分歧宁可爆错不静默；
-- `spineBake.js` 的 `bakeSpine()` 消费主 bundle 与骨架源两个 bundle：变体表取骨架源内全部 SkeletonDataAsset；分层预制体（根 GameObject 子层级按序挂多个 SkeletonGraphic，共享坐标系）落 `parts` 有序分区表，单骨架走默认变体。骨架源按主包自包含判定分流：主包内嵌 `.skel` TextAsset 用主包自身，否则读 `_res` 伴生包；
+- `.skel` 是 spine 4.3 系二进制（CN 9.8 客户端起全量 4.3.23，含老皮肤重导出），语法以官方 spine 4.3 运行时 SkeletonBinary 为准（实测无游戏魔改）；`extract/spine/skel/`（parse.js 的 `parseSkel()` 解析、json41.js 的 `toSpine41Json()` 转换）为官方 spine 4.1 JSON 方言，由 @pixi-spine/runtime-4.1 加载。解析完强制校验读满全部字节，语法分歧宁可爆错不静默；
+- `extract/spine/bake.js` 的 `bakeSpine()` 消费主 bundle 与骨架源两个 bundle：变体表取骨架源内全部 SkeletonDataAsset；分层预制体（根 GameObject 子层级按序挂多个 SkeletonGraphic，共享坐标系）落 `parts` 有序分区表，单骨架走默认变体。骨架源按主包自包含判定分流：主包内嵌 `.skel` TextAsset 用主包自身，否则读 `_res` 伴生包；
 - 贴图统一翻转口径为标准 top-down PNG（`decodeAstcTexture()` flip 默认 true），pixi-spine 无 spine-unity 的内部 UV 转换；
 - 贴图 alpha 语义：4.x 导出为直通 alpha（半透明像素 RGB > A 逐像素实测），而 4.x 编辑器会按导出设置把 `pma: true` 写进 `.atlas`（spine-unity 的真实 PMA 开关在材质 shader 上不读该行，属假声明）——pixi-spine 却信该行，落盘时剥离 `pma:` 行按直通加载（与 3.8 时代相反：当时是真预乘需注入）；atlas 文本为 4.x 格式（区域键 `bounds:x,y,w,h` + `rotate:90`），pixi-spine 的 AtlasReader 两代键都认；
 - .skel/.atlas 的 TextAsset 必须经 `info.object.data` 取原始字节——typetree 的 m_Script 经 UTF-8 解码已毁二进制段。
@@ -106,7 +106,7 @@ ani 皮肤产物与 L2D 皮肤同目录约定（见第 4 节）。
 
 - 识别判据：isSpineBundle 命中且缺 `_res` 伴生、且主 bundle 内含 `.skel` TextAsset → 走 changeskin 分支（scripts/extract.js）。注意 9.8 起 spinepainting 皮肤主包同样可能内嵌 `.skel`（自包含新结构），此时带 `_res` 伴生则走皮肤分支且以主包为骨架源，仅缺 `_res` 的 changeskin 归转场目录；
 - 产物烘到 `models/changeskin/<action>/`（跨皮肤共享的顶级目录，dev 侧栏排除），元数据与皮肤 spine.json 同构，另含 `covers`；
-- `covers`（spineBake.js `cameraCoverRects()`）：转场骨架的镜头骨（如 jianwu3c 的 jingtou）被动画推拉，主画面四边形经镜头链全程变换的**时间交集矩形**按动画名归档（挂载本地 px，y-down）——查看器以 contain 语义贴合该矩形并附加 10% 安全余量，保证整段动画主画面恒覆盖视口（房间贴图边缘为羽化笔触，精确贴合会透底）；
+- `covers`（extract/spine/geometry.js `cameraCoverRects()`）：转场骨架的镜头骨（如 jianwu3c 的 jingtou）被动画推拉，主画面四边形经镜头链全程变换的**时间交集矩形**按动画名归档（挂载本地 px，y-down）——查看器以 contain 语义贴合该矩形并附加 10% 安全余量，保证整段动画主画面恒覆盖视口（房间贴图边缘为羽化笔触，精确贴合会透底）；
 - 游戏端控制层为事件驱动：骨架事件 `action` = 换挂时机、`finish` = 换入动画时机（change_in 缺失回落 login）、finish 后延迟收覆盖层。查看器按此还原，但该链路整体处于探查阶段，实机对照与行为学挖掘未完成（详见仓库 `.agent/changeskin.md`，未定案）。
 
 ## 4. 产物与用途

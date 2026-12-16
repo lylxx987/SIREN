@@ -16,8 +16,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 
 import { scanModels } from "./dev/models.js";
-import { loadLuaSources } from "./extract/nodeIo.js";
-import { bakeVoiceFromSources } from "./extract/lua.js";
+import { loadLuaSources } from "./extract/core/nodeIo.js";
+import { bakeVoiceFromSources } from "./extract/core/voiceBake.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 

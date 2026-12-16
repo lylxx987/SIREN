@@ -9,7 +9,7 @@ import {
   pullPaintings,
   resolveCatalogEntry,
 } from "../../dev/api.js";
-import { readAllSkinTemplates } from "../../extract/lua.js";
+import { readAllSkinTemplates } from "../../extract/core/lua.js";
 
 const { check, eq, section, finish } = suite("皮肤目录");
 

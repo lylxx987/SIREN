@@ -43,21 +43,18 @@ async function mountSpineInner(ctx, url, variantOverride) {
   if (!ctx._revealHold) ctx.status.value = "加载模型…";
   ctx.hintsCtl.destroy();
   ctx._spineCanvas = null;
-  ctx._spineExprName = null;
   // 换出动画并行加载期（_revealHold）旧模型的 change_out 还在播，定格窗口保持到闸门放行
   if (!ctx._revealHold) ctx._holdPose = null;
 
   // 元数据：分区表（parts，分层预制体组装序）与骨架变体表（spineBake.js 产物）；
-  // 档案页词条清单与语音清单同目录并行取（缺失返回 null，回退为动画名清单）
-  const [meta, profile, voice] = await Promise.all([
+  // 语音清单同目录并行取（缺失返回 null，回退为无语音）
+  const [meta, voice] = await Promise.all([
     fetchJsonStrict(url),
-    fetchJson(metaSibling(url, "profile.json")),
     fetchJson(metaSibling(url, "voice.json")),
   ]);
   if (stale()) return;
   ctx._spineMeta = meta;
   ctx._spineUrl = url;
-  ctx.profile = profile?.entries ?? null;
   const base = modelDir(url);
 
   // pixi-spine 的 ESM 在 import 时自动把解析中间件注册进 Loader 全局插件表
@@ -129,6 +126,8 @@ async function mountSpineInner(ctx, url, variantOverride) {
   let firstStart = "";
   // 换入组（login 单发后接 starting 循环）：单骨架分支登记，揭幕闸门放行后起播
   let entryAnim = null;
+  // 单骨架分支登记挂载变体名（multiple_face 的分区名名单按它判定），分层无统一变体
+  let mountedVariantName = null;
   if (Array.isArray(meta.parts) && meta.parts.length > 1) {
     // 分层预制体：按 parts 序同时挂全部分区叠出完整人形（各分区共享坐标系原点，
     // 起播动画各取 SkeletonGraphic 的 startingAnimation）
@@ -146,8 +145,6 @@ async function mountSpineInner(ctx, url, variantOverride) {
       applySkin(part, variant);
       // 每层都按自身 startingAnimation 起播（state 各自独立），firstStart 只作状态栏报值
       const startName = startPart(part, variant);
-      const expr = expressionOverlays(part.spineData)[0];
-      if (expr) part.state.setAnimation(1, expr, true);
       if (!firstStart) firstStart = startName;
     }
     ctx._spineCanvas = null;
@@ -163,6 +160,7 @@ async function mountSpineInner(ctx, url, variantOverride) {
     }
     ctx._spineCanvas = variant.canvas ?? null;
     applySkin(model, variant);
+    mountedVariantName = variant.variant;
     firstStart = startPart(model, variant);
     // 换入组登记（起播推迟到揭幕闸门放行后，见下）：login 单发后接 starting 循环，
     // 揭幕即换入动画，不再先露 normal 循环。登记组缺失时回落 login（游戏
@@ -176,10 +174,10 @@ async function mountSpineInner(ctx, url, variantOverride) {
           : null
       : null;
     const overlays = expressionOverlays(model.spineData);
-    if (overlays.length) {
-      model.state.setAnimation(1, overlays[0], true);
-      ctx._spineExprName = overlays[0];
-    }
+    // track 1 不常挂默认表情（游戏语义：表情层瞬态——说话时叠、词毕 SetEmptyAction(1)
+    // 清空，两次词之间脸部完全由 track 0 动画自带的面部附件驱动；常挂会与 track 0 的
+    // 嘴部/面部附件叠出混合脸）。名单只供触发面板排除表情覆盖层用。
+    void overlays;
   }
 
   // 形态切换的揭幕闸门（App 经 stage.holdReveal 置位）：目标形态在换出动画播放期间
@@ -205,7 +203,9 @@ async function mountSpineInner(ctx, url, variantOverride) {
   ctx.runtime = null;
   ctx.orch = null;
   ctx.l2dOffset = null;
-  // 旧 spine 交互状态机随旧模型同帧失效（帧杀手纪律：手势闭包按 ctx.spineInteract 判活）
+  // 旧 spine 交互状态机随旧模型同帧失效（帧杀手纪律：手势闭包按 ctx.spineInteract 判活）；
+  // dispose 收掉闲聊/表情定时器，防止回调醒在已销毁的旧模型上
+  ctx.spineInteract?.dispose?.();
   ctx.spineInteract = null;
   // children:true 收掉分层壳（Container）下的全部分区：pixi v6 裸 destroy 只摘离
   // 不销毁 children，各分区骨架/贴图数据会随换挂逐次泄漏（L2D 模型无 children，等价裸 destroy）。
@@ -251,8 +251,8 @@ async function mountSpineInner(ctx, url, variantOverride) {
         return Promise.resolve(false);
       return new Promise((resolve) => {
         const entry = model.state.setAnimation(0, name, false);
-        // 单发动作自带整脸 attachment 时间轴，track 1 的默认表情须停挂让位
-        if (ctx._spineExprName) model.state.clearTrack(1);
+        // 单发动作自带整脸 attachment 时间轴，track 1 若有残留词条表情须清轨让位
+        model.state.clearTrack(1);
         let settled = false;
         const listener = {
           complete: (e) => {
@@ -277,19 +277,20 @@ async function mountSpineInner(ctx, url, variantOverride) {
   // 变体切换接口（多层分区与多套着装的皮肤走重挂）；分层皮肤无变体可切，重挂即复位
   ctx._spinePlay = (name) => mountSpineModel(ctx, url, name);
   // 交互状态机（仅单骨架；分层预制体无统一 state 且游戏语义即复位）：
-  // meta.dragData/hitAreas 是烘焙产物（ship_drag_datas + 预制体触区矩形），缺失时全旁路
+  // meta.dragData/hitAreas/expression 是烘焙产物，全缺失时旁路
   ctx.spineInteract = createSpineInteraction(ctx, meta, model, {
     idleName: firstStart,
     skinName: model.skeleton?.skin?.name ?? null,
+    variantName: mountedVariantName,
     debug: (line) => console.info(`[spine] ${line}`),
     onVoice: (cue) => {
       if (ctx.model !== model) return;
       playVoice(voiceDragUrls(url, voice, cue));
     },
   });
-  // 触发面板分派：变体名走重挂切换，其余按动画名就地单发（播完回落 starting 循环并重挂
-  // 默认表情层——单发动作自带整脸 attachment 时间轴，播挂期间 track 1 必须停挂让位）。
-  // 表情覆盖层（track 1 常挂用）不进面板。
+  // 触发面板分派：变体名走重挂切换，词条类别走交互状态机的事件链（动作先行 + 表情），
+  // 其余动画名就地单发（播完回落 starting 循环；单发动作自带整脸 attachment 时间轴，
+  // 播挂期间 track 1 必须清轨让位）。表情覆盖层不进面板。
   const isLayered = Array.isArray(meta.parts) && meta.parts.length > 1;
   const variantNames = isLayered ? [] : meta.variants.map((v) => v.variant);
   const overlayNames = new Set(
@@ -300,22 +301,71 @@ async function mountSpineInner(ctx, url, variantOverride) {
     : model.spineData.animations
         .map((a) => a.name)
         .filter((n) => !overlayNames.has(n));
+  // 档案页词条清单（<id>.profile.json，游戏 voice_name 标签，extract.js 的
+  // character_voice 滤网产物）：词条须有动作或有表情配置才出按钮（无反馈的死按钮剔除）。
+  // 缺失（旧产物/快照没拉全）回退内置类别清单。
+  const profile = !isLayered
+    ? await fetchJson(metaSibling(url, "profile.json"))
+    : null;
+  if (stale()) {
+    model.destroy({ children: true });
+    return;
+  }
+  ctx.profile = profile?.entries ?? null;
+  const kindEntries = [];
+  if (ctx.profile?.length) {
+    for (const e of ctx.profile) {
+      if (!ctx.spineInteract?.hasKind(e.action)) continue;
+      kindEntries.push({
+        key: e.key,
+        label: e.label,
+        action: e.action,
+        diff: e.diff,
+        mainEx: e.mainEx,
+      });
+    }
+  } else if (!isLayered && ctx.spineInteract) {
+    const mainCount = ctx.spineInteract.mainCount();
+    const mainBase = meta.expression?.mainBase ?? mainCount;
+    for (let i = 1; i <= mainCount; i++) {
+      kindEntries.push({
+        key: `main_${i}`,
+        label: i <= mainBase ? `主界面${i}` : `主界面${i}Ex`,
+        action: `main_${i}`,
+        mainEx: i > mainBase,
+      });
+    }
+    for (const [kind, label] of [
+      ["login", "登录"],
+      ["touch", "普通触摸"],
+      ["touch2", "特殊触摸"],
+      ["headtouch", "摸头"],
+      ["home", "回港"],
+      ["propose", "誓约"],
+      ["feeling5", "心情5"],
+    ]) {
+      if (ctx.spineInteract.hasKind(kind))
+        kindEntries.push({ key: kind, label, action: kind });
+    }
+  }
+  const kindSet = new Set(kindEntries.flatMap((e) => [e.key, e.action]));
   ctx._spineTrigger = (name) => {
     if (ctx.model !== model) return;
     if (variantNames.includes(name) && meta.variants.length > 1)
       return ctx._spinePlay(name);
+    if (!isLayered && ctx.spineInteract && kindSet.has(name))
+      return void ctx.spineInteract.triggerKind(name);
     if (isLayered || !model.spineData.findAnimation(name)) return;
-    if (ctx._spineExprName) model.state.clearTrack(1);
+    // track 1 若有残留词条表情须清轨让位（单发动作自带整脸 attachment 时间轴）
+    model.state.clearTrack(1);
     const entry = model.state.setAnimation(0, name, false);
-    // 播完（complete）回落 starting 循环并重挂默认表情层；被打断（end，后续触发接管
+    // 播完（complete）回落 starting 循环；被打断（end，后续触发接管
     // track 0）只回收监听器，回落由接管者自己的 complete 负责
     const listener = {
       complete: (e) => {
         if (e !== entry) return;
         model.state.removeListener(listener);
         model.state.setAnimation(0, firstStart, true);
-        if (ctx._spineExprName)
-          model.state.setAnimation(1, ctx._spineExprName, true);
       },
       end: (e) => {
         if (e === entry) model.state.removeListener(listener);
@@ -323,5 +373,18 @@ async function mountSpineInner(ctx, url, variantOverride) {
     };
     model.state.addListener(listener);
   };
-  ctx.emit("motions", [...variantNames, ...animNames], ctx.profile, voice ?? null);
+  ctx.emit(
+    "motions",
+    [...variantNames, ...kindEntries.map((e) => e.action), ...animNames],
+    kindEntries.map((e) => ({
+      key: e.key,
+      label: e.label,
+      action: e.action,
+      ex: false,
+      fallback: null,
+      diff: e.diff ?? false,
+      mainEx: e.mainEx ?? false,
+    })),
+    voice ?? null,
+  );
 }

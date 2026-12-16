@@ -4,7 +4,7 @@
 
 _SIREN Is Redressing the Entire Navy_
 
-<img src="public/icon.png" width="96" height="96" alt="SIREN" />&nbsp;<img src="public/divider.svg" width="4" height="96" alt="" />&nbsp;<img src="public/vue.svg" width="96" height="96" alt="Vue 3" />
+<img src="public/logo.png" width="96" height="96" alt="SIREN" />&nbsp;<img src="public/divider.svg" width="4" height="96" alt="" />&nbsp;<img src="public/vue.svg" width="96" height="96" alt="Vue 3" />
 
 ![Vue 3](https://img.shields.io/badge/Vue_3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
@@ -14,14 +14,17 @@ _SIREN Is Redressing the Entire Navy_
 
 </div>
 
-_SIREN_ 全称 _SIREN Is Redressing the Entire Navy_ 。还在因为电脑上需要安装模拟器来游玩的烦恼吗？感觉玩皮肤的时候关卡等功能都很多余？使用本项目即可无需这些繁琐的步骤，只需要连接你的手机(使用数据线或者远程调试都可以)，开启adb调试之后，就可以Enjoy这个外置的Dressing系统！想在手机上直接跑、连电脑都省掉？`mobile` 分支还提供了独立的 Android 应用版（见 [使用](#使用) 的「Android 应用」一节）。
+_SIREN_ 全称 _SIREN Is Redressing the Entire Navy_ 。碧蓝航线（Azur Lane）皮肤查看工具，只需游戏下载所有资源文件即可。
 
-- [azurlane.md](docs/azurlane.md) — 游戏资源格式与交互状态机原理
-- [unpack.md](docs/unpack.md) — 提取脚本 `extract.js` 的用法、产物与转换细节
-- `scripts/` 下各脚本的命令行用法以文件头部说明为准
+还在因为电脑上需要安装模拟器来游玩的烦恼吗？感觉玩皮肤的时候关卡等功能都很多余？没有角色还想玩皮肤？
+
+使用本项目即可解决这些问题，只需要连接你的手机(使用数据线或者远程调试都可以)，开启adb调试之后，就可以Enjoy这个外置的Dressing系统！
+
+想在手机上直接跑、连电脑都省掉？`mobile` 分支还提供了独立的 Android 应用版（见 [使用](#使用) 的「Android 应用」一节）。
 
 ## 目录
 
+- [资源要求](#资源要求)
 - [版权说明](#版权说明)
 - [技术栈](#技术栈)
 - [查看器实现](#查看器实现)
@@ -31,13 +34,18 @@ _SIREN_ 全称 _SIREN Is Redressing the Entire Navy_ 。还在因为电脑上需
 - [贡献](#贡献)
 - [致谢](#致谢)
 
+## 资源要求
+
+![游戏内「资源管理」界面](public/requirement.png)
+
+请保持资源最新状态：游戏内「资源管理」处各资源更新完成后再拉取。
+
 ## 版权说明
 
 - 本项目为非官方的粉丝工具，与《碧蓝航线》的开发商及发行方（蛮啾网络、勇仕网络、Yostar 等）无任何关联，未获得其授权或背书。
 - 本仓库仅包含代码与文档，**不包含任何游戏资源**。相关资源需使用者自行从本人合法获取的游戏客户端中提取，提取产物仅供本地学习交流，**不得再分发**。
 - 自游戏客户端提取的资源归原权利方所有，不受本仓库 MIT 许可证约束；MIT 仅覆盖本项目自身的代码与文档。
 - `tools/` 内的第三方工具随仓库分发：`tools/adb/` 来自 Android platform-tools（Apache 2.0，`NOTICE.txt` 随目录保留）；`tools/Il2CppDumper/` 来自 [Perfare/Il2CppDumper](https://github.com/Perfare/Il2CppDumper)（MIT），各自归其原作者所有，遵循其自身许可证。
-- README 头部图标（`public/icon.png`）为《碧蓝航线》官方应用图标，版权归蛮啾网络、勇仕网络等原权利方所有，非本项目所有；此处仅作标识用途，不代表获得官方授权或背书，不受本仓库 MIT 许可证约束。
 - 提取游戏资源可能违反游戏用户协议，由此产生的风险由使用者自行承担。
 - 如权利方认为本项目侵犯其合法权益，请通过 Issue 联系，核实后会及时移除相关内容。
 

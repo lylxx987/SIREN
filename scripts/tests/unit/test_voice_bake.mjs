@@ -2,7 +2,7 @@
 // resource_key 映射、战斗/礼物 bank 分流、words_extra 档位 Ex cue、main_extra 追加段槽位、
 // 无语音皮肤空清单。全部合成 Lua 快照文本，不依赖真资产。
 import { suite } from "../helpers/suite.mjs";
-import { bakeVoiceFromSources } from "../../extract/lua.js";
+import { bakeVoiceFromSources } from "../../extract/core/voiceBake.js";
 
 const { eq, section, finish } = suite("voice bake");
 

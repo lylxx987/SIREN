@@ -270,3 +270,186 @@ test("命中解析：点在矩形边界内命中、矩形外返回 null", () => 
     null,
   );
 });
+
+// ---- 控制器级（stub 模型驱动）：特殊触点、词条表情链、点空白随机触摸 ----
+import { createSpineInteraction } from "../../../src/spine/interaction.js";
+
+/** 最小 Spine stub：state 记录 setAnimation/清轨调用，listener 手工回调，动画表自定 */
+function stubModel(animations) {
+  const animSet = new Set(animations);
+  const calls = []; // {track, name, loop}
+  let listeners = [];
+  const state = {
+    calls,
+    setAnimation: (track, name, loop) => {
+      const entry = { track, name, loop };
+      calls.push(entry);
+      return entry;
+    },
+    addAnimation: () => {},
+    clearTrack: (track) => calls.push({ clear: track }),
+    setEmptyAnimation: (track) => calls.push({ empty: track }),
+    addListener: (l) => listeners.push(l),
+    removeListener: (l) => (listeners = listeners.filter((x) => x !== l)),
+    /** 测试驱动：以指定 entry 结算 complete */
+    complete(entry) {
+      for (const l of [...listeners]) l.complete?.(entry);
+    },
+  };
+  return {
+    state,
+    spineData: { animations: animations.map((n) => ({ name: n })), skins: [] },
+    skeleton: {
+      data: {
+        findAnimation: (n) => (animSet.has(n) ? { name: n } : null),
+        findSkin: () => null,
+      },
+      setSkin: () => {},
+      setSlotsToSetupPose: () => {},
+      skin: { name: "default" },
+    },
+  };
+}
+
+const rect1 = { cx: 0, cy: 0, width: 100, height: 100 }; // 1×1 本地单位（scale 0.01）
+
+test("特殊触点：白名单外的 PaintingTouchParts 名命中 → 动作先行 + 词条表情", () => {
+  const meta = {
+    hitAreas: { "1": rect1, drag: { cx: 0, cy: 1000, width: 100, height: 100 } },
+    dragData: { hitArea: ["drag"], config: [{ hit: "drag", action: "drag" }] },
+    expression: { kinds: { touch2: "2" } },
+  };
+  const model = stubModel(["touch_special", "drag", "2", "normal"]);
+  const interact = createSpineInteraction(
+    { _spineExprName: null },
+    meta,
+    model,
+    { idleName: "normal", skinName: "default" },
+  );
+  // 点 "1"（白名单外）：先播 touch_special，播完才叠表情
+  assert.equal(interact.tapAt(0, 0), true);
+  assert.equal(model.state.calls[0].name, "touch_special");
+  assert.equal(model.state.calls.filter((c) => c.track === 1).length, 0);
+  // complete 回调（动作收尾）后表情落到 track 1
+  model.state.complete(model.state.calls[0]);
+  const expr = model.state.calls.filter((c) => c.track === 1 && c.name === "2");
+  assert.equal(expr.length, 1);
+});
+
+test("特殊触点：无动作时直接进词条链（表情立即叠放）", () => {
+  const meta = {
+    hitAreas: { "3": rect1 },
+    expression: { kinds: { headtouch: "4" } },
+  };
+  const model = stubModel(["4", "normal"]);
+  const interact = createSpineInteraction({}, meta, model, {
+    idleName: "normal",
+    skinName: "default",
+  });
+  assert.equal(interact.tapAt(0, 0), true);
+  assert.equal(
+    model.state.calls.some((c) => c.track === 1 && c.name === "4"),
+    true,
+  );
+});
+
+test("特殊触点：待机非 normal 时跳过动作先行（游戏 PrepareTriggerAction 门控）", () => {
+  const meta = {
+    hitAreas: { "1": rect1 },
+    expression: { kinds: { touch2: "2" } },
+  };
+  // 起播待机 ex（骨架无 ex 动画回落 normal —— 这里用骨架带 ex 验证非 normal 分支）
+  const model = stubModel(["touch_special", "ex", "2"]);
+  const interact = createSpineInteraction({}, meta, model, {
+    idleName: "ex",
+    skinName: "default",
+  });
+  interact.tapAt(0, 0);
+  assert.equal(
+    model.state.calls.some((c) => c.track === 0 && c.name === "touch_special"),
+    false,
+  );
+  assert.equal(
+    model.state.calls.some((c) => c.track === 1 && c.name === "2"),
+    true,
+  );
+});
+
+test("triggerKind：词条类别走事件链，返回是否消费", () => {
+  const meta = {
+    hitAreas: {},
+    expression: { kinds: { login: "1", touch2: "3" } },
+  };
+  const model = stubModel(["login", "3", "normal"]);
+  const interact = createSpineInteraction({}, meta, model, {
+    idleName: "normal",
+    skinName: "default",
+  });
+  // login 动作存在 + normal 待机 → 动作先行
+  assert.equal(interact.triggerKind("login"), true);
+  assert.equal(model.state.calls[0].name, "login");
+  // 动作播完收尾（inAction 落）再触发下一条
+  model.state.complete(model.state.calls[0]);
+  // touch2 无动作但表情有 → 直接表情链
+  assert.equal(interact.triggerKind("touch2"), true);
+  assert.equal(
+    model.state.calls.some((c) => c.track === 1 && c.name === "3"),
+    true,
+  );
+  // 无动作无表情的类别不消费
+  assert.equal(interact.triggerKind("propose"), false);
+});
+
+test("triggerKind：multiple_face 偏移作用于表情数字名", () => {
+  const meta = {
+    hitAreas: {},
+    dragData: {
+      hitArea: [],
+      config: [],
+      multipleFace: { names: ["v"], data: [["ex", 5]] },
+    },
+    expression: { kinds: { touch2: "1" } },
+  };
+  const model = stubModel(["1", "6", "ex"]);
+  const interact = createSpineInteraction({}, meta, model, {
+    idleName: "ex",
+    skinName: "default",
+    variantName: "v",
+  });
+  interact.triggerKind("touch2");
+  assert.equal(
+    model.state.calls.some((c) => c.track === 1 && c.name === "6"),
+    true,
+  );
+});
+
+test("命中解析：PaintingTouchParts 触区在白名单外同样可命中（特殊触点）", () => {
+  // 数组形态（新产物，预制体子物体序）：全部重叠时后序胜 = 最后一个可路由触区
+  //（"other" 死区跳过，"3" 胜出）
+  const areas = [
+    { name: "drag", ...rect1 },
+    { name: "1", ...rect1 }, // TouchSpecial
+    { name: "3", ...rect1 }, // TouchHead
+    { name: "other", ...rect1 }, // 名单外且非触点名：死区
+  ];
+  const dragData = { hitArea: ["drag"], config: [{ hit: "drag", action: "a" }] };
+  assert.equal(
+    resolveZoneAt(areas, dragData, { idleName: "normal", skin: undefined }, 0, 0),
+    "3",
+  );
+  // 无 dragData：纯特殊触点皮肤同样可命中
+  assert.equal(
+    resolveZoneAt([{ name: "2", ...rect1 }], null, { idleName: "normal", skin: undefined }, 0, 0),
+    "2",
+  );
+  // 名单外且非触点名仍不可达
+  assert.equal(
+    resolveZoneAt([{ name: "other", ...rect1 }], null, { idleName: "normal", skin: undefined }, 0, 0),
+    null,
+  );
+  // 对象形态（旧产物）：整数名触区被 JS 对象键重排，重叠次序失真仅保功能
+  assert.equal(
+    resolveZoneAt({ "2": rect1 }, null, { idleName: "normal", skin: undefined }, 0, 0),
+    "2",
+  );
+});

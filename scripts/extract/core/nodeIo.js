@@ -28,6 +28,19 @@ export function loadLuaSources(root, server) {
     spineDragConst: existsSync(spineDragPath)
       ? readFileSync(spineDragPath, "utf8")
       : null,
+    spineExpression: existsSync(
+      join(luaRoot, "sharecfg", "ship_skin_expression.lua"),
+    )
+      ? readFileSync(join(luaRoot, "sharecfg", "ship_skin_expression.lua"), "utf8")
+      : null,
+    spineExpressionEx: existsSync(
+      join(luaRoot, "sharecfg", "ship_skin_expression_ex.lua"),
+    )
+      ? readFileSync(
+          join(luaRoot, "sharecfg", "ship_skin_expression_ex.lua"),
+          "utf8",
+        )
+      : null,
     characterVoice: existsSync(join(luaRoot, "sharecfg", "character_voice.lua"))
       ? readFileSync(join(luaRoot, "sharecfg", "character_voice.lua"), "utf8")
       : null,

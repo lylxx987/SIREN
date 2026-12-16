@@ -71,16 +71,16 @@ src/stage/ 是皮肤类型无关的舞台共享层，不 import 任何类型目�
 
 | 逻辑 | 位置 |
 |---|---|
-| 提取/烘焙主脚本 | extract.js（用法见 docs/unpack.md） |
-| bundle 解包、哈希死绑定、层级构建 | scripts/extract/bundle.js `loadBundle()` / `resolveHashBindings()` / `buildHierarchy()` |
-| lua 模板解析与烘焙（offset/位移表与机器条目解耦等约定见 extract.md） | scripts/extract/lua.js `bakeL2d()` / `readAllSkinTemplates()` / `parseShipL2d()` / `readMainuiShift()` / `idleIndex()` |
-| moc3 参数节表 | scripts/extract/moc3.js `moc3ParamTables()` |
-| 动作转换（流式帧、常量段、边界状态、分组） | scripts/extract/motion.js `convertClip()` / `constantKeys()` / `denseKeys()` / `clipBoundaryState()` / `clipGroup()` |
-| physics Normalization 注入 | scripts/extract/physics.js `injectPhysicsNormalization()` |
-| ASTC 直解与 PNG 编码（flip 选项定翻转口径） | scripts/extract/texture.js `decodeAstcTexture()` / `encodePng()` |
-| spine .skel 二进制解析与 3.8 JSON 转换（方言与修补见 spine.md） | scripts/extract/spineSkel.js `parseSkel()` / `toSpine38Json()` |
-| spine 皮肤烘焙（双 bundle、变体表、产物布局） | scripts/extract/spineBake.js `isSpineBundle()` / `bakeSpine()` / `resolveComposition()` |
-| animator 路由与 fades 表 | scripts/extract/animator.js `animatorRouting()` / `animatorFades()` |
+| 提取/烘焙主脚本 | extract.js（用法见 docs/unpack.md）；内存编排入口 extract/api.js `extractSkin()`（L2D 分支实现在 l2d/extract.js `extractL2d()`） |
+| bundle 解包、哈希死绑定、层级构建 | scripts/extract/core/bundle.js `loadBundle()` / `resolveHashBindings()` / `buildHierarchy()` |
+| lua 模板解析（offset/位移表与机器条目解耦等约定见 extract.md） | 规范表解析与共享读取器 scripts/extract/core/lua.js `readAllSkinTemplates()` / `readTableById()` / `readCharacterVoice()` / `findDefaultSkinId()` / `tierText()`；l2d.json 烘焙 scripts/extract/l2d/l2dBake.js `bakeL2dFromSources()` / `parseShipL2d()` / `readMainuiShift()` / `idleIndex()` |
+| moc3 参数节表 | scripts/extract/l2d/moc3.js `moc3ParamTables()` |
+| 动作转换（流式帧、常量段、分组） | scripts/extract/l2d/motion3.js `convertClip()` / `constantKeys()` / `denseKeys()` / `clipGroup()`；交互状态首末值 scripts/extract/l2d/motionState.js `clipBoundaryState()` / `clipEvents()` |
+| physics Normalization 注入 | scripts/extract/l2d/physics.js `injectPhysicsNormalization()` |
+| ASTC 直解与 PNG 编码（flip 选项定翻转口径） | scripts/extract/core/texture.js `decodeAstcTexture()` / scripts/extract/core/png.js `encodePng()` |
+| spine .skel 二进制解析与 4.1 JSON 转换（方言与修补见 spine.md） | 读取原语 scripts/extract/spine/skel/reader.js `SkelReader()`；骨架结构段 spine/skel/parse.js `parseSkel()`；动画时间轴段 spine/skel/animation.js `readAnimation()`；JSON 转换 spine/skel/json41.js `toSpine41Json()` / `weightedJson()` / `describeSkel()` |
+| spine 皮肤烘焙（双 bundle、变体表、产物布局） | scripts/extract/spine/bake.js `isSpineBundle()` / `bakeSpine()` / `resolveComposition()`；取景与触区几何 spine/geometry.js `cameraCoverRects()` / `resolveHitAreaRects()` |
+| animator 路由与 fades 表 | scripts/extract/l2d/animator.js `animatorRouting()` / `animatorFades()` |
 | 客户端拉取 | pull_bundles.js / pull_cs.js / pull_lua.js（原理见 docs/azurlane.md） |
 | dev server 白名单与单任务槽 | scripts/dev/api.js、scripts/dev/models.js |
 

@@ -1,6 +1,6 @@
 // moc3 二进制参数表解析：Cubism 1/2/4/5 头部节偏移表 -> 参数 max/min/default 三张 f32 数组。
 
-import { ByteReader } from "./bytes.js";
+import { ByteReader } from "../core/bytes.js";
 
 // 从 moc3 二进制解析参数 (max, min, default) 三张表。
 // 版本字节 1/2（Cubism 3 世代）与 4/5 节表布局同构（21 个本地模型 × Core 真值逐字段对账 0 分歧）：

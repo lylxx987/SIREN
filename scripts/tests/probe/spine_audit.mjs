@@ -4,7 +4,8 @@
 // 用法: node scripts/tests/probe/spine_audit.mjs [皮肤目录 ...]（缺省扫 models/*/*/*.spine.json；
 // 产出 0 分歧 = 转换语义与 4.3 解析逐字段一致）
 import fs from "node:fs";
-import { parseSkel, toSpine41Json } from "../../../scripts/extract/spineSkel.js";
+import { parseSkel } from "../../../scripts/extract/spine/skel/parse.js";
+import { toSpine41Json } from "../../../scripts/extract/spine/skel/json41.js";
 
 const TOL = 1e-3; // round6 时间/值容差
 const close = (a, b) => Math.abs(a - b) <= TOL;

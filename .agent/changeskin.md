@@ -11,7 +11,7 @@ change_out/change_in 模型动作链并存但语义不同。
 ## 游戏端数据与控制层（权威源）
 
 - 配置：`ship_skin_template.change_skin = {group, action, next, state, index, ...}`，按皮肤
-  逐条配置（双形态两侧各有 index）；普通皮肤该字段为空串。解析入口 scripts/extract/lua.js
+  逐条配置（双形态两侧各有 index）；普通皮肤该字段为空串。解析入口 scripts/extract/l2d/l2dBake.js
   `readAllSkinTemplates()`（轻量归一为 {action, index}）。
 - 资源：独立 bundle 类别 `changeskin/<action>`（设备 files/AssetBundles/changeskin/，与
   live2d/spinepainting 平级），共 7 个：jianwu3c、jianwu3change、changeblack、changeblackfade、

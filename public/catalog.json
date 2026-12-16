@@ -1,5 +1,5 @@
 {
-  "version": "0.0.1701",
+  "version": "0.0.1714",
   "entries": [
     {
       "painting": "junhe_4",
@@ -64,6 +64,13 @@
       "camp": 113
     },
     {
+      "painting": "cg_kongxiang_1",
+      "name": "cg_kongxiang_1",
+      "derived": true,
+      "ani": true,
+      "l2d": false
+    },
+    {
       "painting": "ailunsamuna_2",
       "name": "Charming Rabbit",
       "ship_group": 10145,
@@ -124,6 +131,25 @@
       "camp": 1
     },
     {
+      "painting": "kongxiang",
+      "name": "kongxiang",
+      "derived": true,
+      "ani": true,
+      "l2d": false
+    },
+    {
+      "painting": "kongxiang_2",
+      "name": "kongxiang_2",
+      "derived": true
+    },
+    {
+      "painting": "kongxiang_3",
+      "name": "kongxiang_3",
+      "derived": true,
+      "ani": true,
+      "l2d": false
+    },
+    {
       "painting": "xinzexi_4",
       "name": "Let's Dance！月下起舞！",
       "ship_group": 10517,
@@ -181,6 +207,25 @@
       "ship_group": 40503,
       "skin_id": 405031,
       "camp": 4
+    },
+    {
+      "painting": "nuomandi",
+      "name": "nuomandi",
+      "derived": true,
+      "ani": true,
+      "l2d": false
+    },
+    {
+      "painting": "nuomandi_2",
+      "name": "nuomandi_2",
+      "derived": true
+    },
+    {
+      "painting": "qiaozhilaige_2",
+      "name": "qiaozhilaige_2",
+      "derived": true,
+      "ani": true,
+      "l2d": false
     },
     {
       "painting": "fulici_2",
@@ -245,6 +290,12 @@
       "ani": true,
       "l2d": false,
       "camp": 4
+    },
+    {
+      "painting": "aerbien_5",
+      "name": "阿尔比恩（改造）",
+      "derived": true,
+      "camp": 2
     },
     {
       "painting": "aersasi",
@@ -2298,6 +2349,14 @@
       "camp": 1
     },
     {
+      "painting": "shengnvzhende_4",
+      "name": "圣女贞德（改造）",
+      "derived": true,
+      "ani": true,
+      "l2d": false,
+      "camp": 8
+    },
+    {
       "painting": "aersasi_3",
       "name": "圣宵之鬼的微醺",
       "ship_group": 80503,
@@ -3602,6 +3661,14 @@
       "name": "约克城II",
       "ship_group": 10710,
       "skin_id": 107100,
+      "ani": true,
+      "l2d": false,
+      "camp": 1
+    },
+    {
+      "painting": "yuekechengii_5",
+      "name": "约克城II（改造）",
+      "derived": true,
       "ani": true,
       "l2d": false,
       "camp": 1
